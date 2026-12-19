@@ -1,0 +1,18 @@
+{
+  "title": "DATBOX",
+  "sku": "cc.dbx",
+  "id": "cc.dbx",
+  "profile": "desk",
+  "width": 1100,
+  "height": 700,
+  "debug": false,
+  "port": 43186,
+  "spawn": [
+    "python",
+    "prod\\dbx_sys\\server.py"
+  ],
+  "description": "Decks of rosedocs as bins in columns. Pick a bin, open a card, read or edit it.",
+  "producer_id": "cc",
+  "producer": "CC",
+  "producer_chip": "cc"
+}

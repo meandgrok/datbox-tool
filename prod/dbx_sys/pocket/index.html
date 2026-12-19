@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Pocket DATBOX">
+<meta name="theme-color" content="#0a0c12">
+<meta name="color-scheme" content="dark">
+<title>Pocket DATBOX</title>
+<link rel="manifest" href="/pocket/manifest.webmanifest" crossorigin="use-credentials">
+<link rel="icon" type="image/svg+xml" href="/pocket/favicon.svg">
+<link rel="icon" type="image/png" sizes="192x192" href="/pocket/icon-192.png?v=3">
+<link rel="apple-touch-icon" sizes="180x180" href="/pocket/apple-touch-icon.png?v=3">
+<link rel="stylesheet" href="/pocket/app.css?v=5">
+<script>
+/* The desk skin loader only answers on the computer itself. On a phone the calm fallback colours in app.css hold. */
+(function () {
+  var h = location.hostname;
+  if (h !== "127.0.0.1" && h !== "localhost") return;
+  var s = document.createElement("script");
+  s.src = "http://127.0.0.1:43170/skins/dsc-load.js";
+  s.setAttribute("data-rom", "cc.dbx");
+  s.onerror = function () { s.remove(); };
+  document.head.appendChild(s);
+})();
+</script>
+</head>
+<body>
+<div class="pk" id="app">
+
+  <header class="pk-top">
+    <span class="pk-wordmark" aria-label="Pocket DATBOX">
+      <svg class="pk-mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.2h16v9.3A1.7 1.7 0 0 1 18.3 20.2H5.7A1.7 1.7 0 0 1 4 18.5V9.2z"/><path d="M4 9.2 6.5 4.6h11L20 9.2"/><path d="M9 13.4h6"/><path d="M8.2 9.2h7.6"/></svg>
+      <span class="pk-brand"><span class="pk-brand-kicker">Pocket</span> <span class="pk-brand-name">DATBOX</span></span>
+    </span>
+    <span class="pk-sp"></span>
+    <!-- DBX_BROWSE 20261209 (DBX·T): decks, bins, sub-bins, cards -->
+    <button type="button" class="pk-ic" id="b-browse" aria-label="Browse decks">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7.2A1.7 1.7 0 0 1 5.2 5.5h4.1l2 2.2h7.5a1.7 1.7 0 0 1 1.7 1.7v8.4a1.7 1.7 0 0 1-1.7 1.7H5.2a1.7 1.7 0 0 1-1.7-1.7z"/></svg>
+    </button>
+    <button type="button" class="pk-ic" id="b-search" aria-label="Search titles">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>
+    </button>
+  </header>
+
+  <main class="pk-main">
+
+    <section class="pk-view" id="v-write" aria-label="Write">
+      <button type="button" class="pk-target" id="b-target" aria-haspopup="dialog">
+        <span class="pk-target-lab">Writing into</span>
+        <span class="pk-target-val" id="t-val">Pick a box</span>
+        <svg class="pk-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+      </button>
+      <div class="pk-chips" id="chips" aria-label="Recent boxes"></div>
+
+      <label class="pk-sr" for="text">What is on your mind</label>
+      <textarea id="text" class="pk-text" rows="6" enterkeyhint="enter" autocapitalize="sentences"
+        placeholder="Write here. The first line becomes the title."></textarea>
+
+      <div class="pk-bar">
+        <button type="button" class="pk-go" id="b-add">Add</button>
+      </div>
+
+      <div class="pk-tabs" id="home-tabs" role="tablist" aria-label="Card lists">
+        <button type="button" class="pk-tab" role="tab" id="tab-last" aria-controls="panel-last" aria-selected="true">Last saved</button>
+        <button type="button" class="pk-tab" role="tab" id="tab-phone" aria-controls="panel-phone" aria-selected="false">On this phone</button>
+      </div>
+      <div class="pk-tab-panel" id="panel-last" role="tabpanel" aria-labelledby="tab-last">
+        <p class="pk-note" id="last-note" hidden>Nothing saved yet.</p>
+        <ul class="pk-list" id="last" aria-labelledby="tab-last"></ul>
+        <button type="button" class="pk-btn pk-more" id="b-more" hidden>More</button>
+      </div>
+      <div class="pk-tab-panel" id="panel-phone" role="tabpanel" aria-labelledby="tab-phone" hidden>
+        <p class="pk-note" id="phone-note">Cards you add or open on this phone show up here.</p>
+        <ul class="pk-list" id="recent" aria-labelledby="tab-phone"></ul>
+      </div>
+    </section>
+
+    <section class="pk-view" id="v-search" aria-label="Search" hidden>
+      <div class="pk-row-top">
+        <button type="button" class="pk-ic" data-back aria-label="Back">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>
+        </button>
+        <input id="q" class="pk-input" type="search" enterkeyhint="search" autocomplete="off" autocapitalize="none"
+          spellcheck="false" placeholder="Search card titles" aria-label="Search card titles">
+      </div>
+      <p class="pk-note" id="q-note">Type a few letters of a title.</p>
+      <ul class="pk-list" id="results"></ul>
+    </section>
+
+    <section class="pk-view" id="v-browse" aria-label="Browse" hidden>
+      <div class="pk-row-top">
+        <button type="button" class="pk-ic" data-back aria-label="Back">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>
+        </button>
+      </div>
+      <h1 class="pk-title" id="br-h">Decks</h1>
+      <p class="pk-where" id="br-where"></p>
+      <p class="pk-note" id="br-note" hidden></p>
+      <ul class="pk-list" id="br-list"></ul>
+    </section>
+
+    <section class="pk-view" id="v-read" aria-label="Card" hidden>
+      <div class="pk-row-top">
+        <button type="button" class="pk-ic" data-back aria-label="Back">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>
+        </button>
+        <span class="pk-sp"></span>
+        <button type="button" class="pk-btn" id="b-edit">Edit</button>
+      </div>
+
+      <div id="kept" class="pk-keep" hidden>
+        <p><b>Your edit was not saved.</b> This card was changed at the computer after you opened it, so nothing was overwritten. Your words are here:</p>
+        <textarea id="kept-text" class="pk-text pk-small" rows="5" readonly aria-label="Your unsaved words"></textarea>
+        <div class="pk-actions">
+          <button type="button" class="pk-btn" id="b-copy">Copy my words</button>
+          <button type="button" class="pk-btn" id="b-keep-ok">Done</button>
+        </div>
+      </div>
+
+      <article id="r-read">
+        <h1 class="pk-title" id="r-title"></h1>
+        <p class="pk-where" id="r-where"></p>
+        <div class="pk-actions" id="r-step" hidden>
+          <button type="button" class="pk-btn" id="b-prev">‹ Prev</button>
+          <button type="button" class="pk-btn" id="b-next">Next ›</button>
+        </div>
+        <div class="pk-body" id="r-body"></div>
+      </article>
+
+      <form id="r-edit" class="pk-edit" hidden autocomplete="off">
+        <label class="pk-lab" for="e-title">Title</label>
+        <input id="e-title" class="pk-input" type="text" maxlength="200" enterkeyhint="done">
+        <label class="pk-lab" for="e-body">Words</label>
+        <textarea id="e-body" class="pk-text" rows="10"></textarea>
+        <p class="pk-note" id="e-note" role="status"></p>
+        <div class="pk-actions">
+          <button type="button" class="pk-btn" id="b-cancel">Cancel</button>
+          <button type="submit" class="pk-go pk-half" id="b-save">Save</button>
+        </div>
+      </form>
+
+      <div id="r-cab" class="pk-cab" hidden></div>
+    </section>
+
+  </main>
+
+  <div class="pk-sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-h" hidden>
+    <div class="pk-sheet-in">
+      <div class="pk-sheet-top">
+        <button type="button" class="pk-ic" id="sheet-back" aria-label="Back to decks" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>
+        </button>
+        <h2 id="sheet-h" class="pk-sheet-h">Pick a box</h2>
+        <span class="pk-sp"></span>
+        <button type="button" class="pk-ic" id="sheet-close" aria-label="Close">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <input id="sheet-q" class="pk-input" type="search" autocomplete="off" autocapitalize="none" spellcheck="false"
+        placeholder="Filter" aria-label="Filter" hidden>
+      <div class="pk-sheet-body" id="sheet-body"></div>
+    </div>
+  </div>
+
+  <div class="pk-toast" id="toast" role="status" aria-live="polite" hidden></div>
+</div>
+<script src="/pocket/md.js?v=5"></script>
+<script src="/pocket/app.js?v=6"></script>
+</body>
+</html>

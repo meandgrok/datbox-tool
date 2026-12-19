@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en" data-theme="DEX_DARK"><head><meta charset="utf-8"><title>DATBOX · cc.dbx</title>
+<link rel="stylesheet" href="app.css?v=20261213-rail4">
+<script src="http://127.0.0.1:43170/skins/dsc-load.js" data-rom="cc.dbx" data-pick></script></head>
+<body>
+<header class="dex-shell" data-deck-chrome data-deck-drag data-deck-drag-root data-deck-controls="min,max,close"><span class="dex-shell-spine" aria-hidden="true"></span><span class="chip dex-shell-chip" data-deck-menu title="cc.dbx · Menu">DBX</span><b class="dex-shell-mark" data-shell-stamp="CASE FILES">DATBOX</b>
+<button id="deckbtn" type="button">deck: <b id="dn">none</b> ▾</button>
+<button id="deckmgrbtn" type="button" title="Deck manager">decks</button>
+<button id="binmgrbtn" type="button" title="Bin manager">bins</button>
+<button id="newwinbtn" type="button" title="Open a second DATBOX window">New window</button>
+<span class="navhist" role="group" aria-label="History"><button type="button" id="navback" aria-label="Back" title="Back (Alt+Left)" disabled>←</button><button type="button" id="navfwd" aria-label="Forward" title="Forward (Alt+Right)" disabled>→</button></span>
+<span class="crumbs" id="crumbs"></span><span class="sp"></span>
+<button id="followgo" type="button" hidden></button><button id="followbtn" type="button" aria-pressed="true">Follow ●</button>
+<button type="button" id="tplbtn" title="New card from a template, in the bin you are in">+ new from template</button><span class="dex-shell-tape" aria-hidden="true"></span><div data-deck-window-controls></div></header>
+<div id="menu" hidden></div>
+<main id="main"><div id="cols"></div><div class="grip" id="split" title="Drag to resize"></div><section id="card"></section></main>
+<dialog id="sheet"><div class="s"><h3>New deck</h3>
+<label>Name</label><input id="dname" placeholder="My deck" autocomplete="off">
+<p class="hint" id="dwhere"></p>
+<details id="dadv"><summary>Advanced</summary>
+<label>Folder path</label><input id="fpath" placeholder="A full path, or a subfolder under the decks folder" autocomplete="off">
+<p class="hint" id="dadvwhere"></p>
+</details>
+<p class="warn" id="swarn"></p>
+<p class="err" id="serr"></p>
+<div class="row"><button type="button" id="scancel">Cancel</button><button type="button" class="go" id="sadd">Create deck</button></div></div></dialog>
+<div id="ctx" hidden role="menu">
+  <div class="ctx-where" id="ctxwhere"></div>
+</div>
+<dialog id="namesheet"><div class="s"><h3 id="nametitle">Rename</h3>
+<p class="hint" id="namewhere"></p>
+<label id="namelab">Name</label>
+<input id="namein" autocomplete="off">
+<p class="hint" id="namehint"></p>
+<p class="err" id="nameerr"></p>
+<div class="row"><button type="button" id="namecancel">Cancel</button><button type="button" class="go" id="nameok">OK</button></div>
+</div></dialog>
+<div id="binsheet" hidden><div class="s binmgr"><h3 id="mgrtitle">Bin manager</h3>
+<p class="hint" id="mgrhint" title="A display title is separate from the folder name on disk. Rename changes the folder and keeps old paths working.">Titles are display names. Rename changes the folder.</p>
+<div class="mgr-bar">
+<input id="mgrfilter" type="search" placeholder="Find a bin" autocomplete="off" aria-label="Find a bin">
+<button type="button" id="mgrexpand">Expand all</button>
+<button type="button" id="mgrcollapse">Collapse all</button>
+<label class="mgr-toggle" id="mgrhiddenlab"><input type="checkbox" id="mgrhidden"><span class="mgr-switch" aria-hidden="true"></span> Show hidden</label>
+</div>
+<div class="bin-list" id="binlist"></div>
+<p class="err" id="binerr"></p>
+<div class="row"><button type="button" id="binnew" class="ico-text" title="New folder" aria-label="New folder">New folder</button><button type="button" id="decknew" class="ico-text" title="New deck" aria-label="New deck">New deck</button><span class="sp"></span><button type="button" id="binclose">Close</button></div>
+</div></div>
+<dialog id="movesheet"><div class="s"><h3>Move to bin</h3>
+<p id="movewho"></p>
+<div id="movedeckrow" hidden><!-- DBX_MOVEDECK 20261208 --><label>Deck</label>
+<select id="movedeck"></select></div>
+<label>Bin</label>
+<div class="mini" id="movebins"></div>
+<label>Or a new bin in the selected folder</label>
+<input id="movenew" placeholder="new bin name">
+<p class="err" id="moveerr"></p>
+<div class="row"><button type="button" id="movecancel">Cancel</button><button type="button" class="go" id="moveok">Move</button></div>
+</div></dialog>
+<dialog id="tplsheet"><div class="s"><!-- DBX_TPL 20261208 -->
+<h3 id="tpltitle">New card from template</h3>
+<p class="hint" id="tplwhere"></p>
+<div id="tplbody"></div>
+<p class="err" id="tplerr"></p>
+<div class="row"><button type="button" id="tplback" hidden>Back</button><span class="sp"></span><button type="button" id="tplcancel">Cancel</button><button type="button" class="go" id="tplok" hidden>Create card</button></div>
+</div></dialog>
+<script src="pic-ink.js?v=20261125-inkaspect"></script>
+<script src="navhist.js?v=20261120-backnav"></script>
+<script src="app.js?v=20261213-rail4"></script></body></html>
