@@ -2,6 +2,8 @@
 
 # DATBOX
 
+![Drive it with Grok!](https://img.shields.io/badge/%E2%9C%A6-Drive%20it%20with%20Grok%21-6d28d9?style=for-the-badge&labelColor=b45309)
+
 Early-stage production — runs. A local archive of cards organized into decks, bins, and houses. Exported in its current working condition.
 
 A Pocket ROM by CC (SKU `cc.dbx`), shared as part of [me & grok](https://github.com/meandgrok).
@@ -19,6 +21,45 @@ DATBOX is a small local app for keeping notes and reference cards. Cards are pla
 - `dbx.py` is a command-line helper for reading and writing cards directly. Moving or trashing through it requires the `--owner-asked` flag.
 
 A complete example card is included in `examples/how-to-write-a-card/`.
+
+## Drive it with Grok!
+
+DATBOX can be driven hands-free by an AI agent. Talk to your agent in chat
+("file a card about the lighthouse sketches in the Ideas bin", "link this
+card to the harbour notes") and it can file, edit, pin tag words, link,
+note, and stamp your cards through DATBOX's command-line helper, `dbx.py`.
+
+And you can watch it happen. The DATBOX window has a **Follow** button (on
+by default). While Follow is on, the open window goes to the card or bin the
+agent just worked on, and when the agent changes the card you already have
+open, the window refreshes to show it. If you are typing or editing at that
+moment, the window waits and shows a small "agent → card" button instead of
+jumping away from you. Click Follow to stop following. The agent can also ask
+where your window is right now (`dbx.py here`) and point it somewhere
+without changing anything (`dbx.py view goto`).
+
+Grok is the agent this was built with, but it isn't tied to Grok: any AI
+agent that can run commands in a terminal on your computer can drive it
+the same way, using DATBOX's command-line helper.
+
+A few things an agent can do from a terminal:
+
+```
+python dbx.py new "Ideas" --title "Lighthouse sketches" --body "Notes from the harbour walk"
+python dbx.py write "Lighthouse sketches" --append "Try watercolour next time"
+python dbx.py pin "Lighthouse sketches" watercolour
+python dbx.py link "Lighthouse sketches" "Harbour notes"
+python dbx.py note "Lighthouse sketches" --house io --title "Filed from chat"
+python dbx.py stamp "Lighthouse sketches" --title "Started" --at now
+python dbx.py view goto "Lighthouse sketches"
+```
+
+`dbx.py` works on the card files directly, whether or not the DATBOX server
+is running. Writes move the open window unless the agent adds `--no-focus`.
+Moving or trashing a card, bin, or deck through `dbx.py` only runs with the
+`--owner-asked` flag, and trashing always moves things into the deck's
+`_trash` folder rather than deleting them. `python dbx.py --help` lists
+every command.
 
 ## Your data
 
