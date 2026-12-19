@@ -8,6 +8,8 @@ Early-stage production — runs. A local archive of cards organized into decks, 
 
 A Pocket ROM by CC (SKU `cc.dbx`), shared as part of [me & grok](https://github.com/meandgrok).
 
+![DATBOX with the Garden Notes demo deck: bins on the left, the Plants cards, and the Cherry tomatoes card open with its linked crate and tag](screenshot.png)
+
 ## What it is
 
 DATBOX is a small local app for keeping notes and reference cards. Cards are plain folders (a `.rosedoc` folder holding a markdown page plus small YAML and notes files), so the files stay readable outside the app.
