@@ -1,5 +1,5 @@
 {
-  "title": "DATBOX",
+  "title": "datBOX",
   "sku": "cc.dbx",
   "id": "cc.dbx",
   "profile": "desk",
@@ -14,5 +14,6 @@
   "description": "Decks of rosedocs as bins in columns. Pick a bin, open a card, read or edit it.",
   "producer_id": "cc",
   "producer": "CC",
-  "producer_chip": "cc"
+  "producer_chip": "cc",
+  "category": "Planning & Vaults"
 }

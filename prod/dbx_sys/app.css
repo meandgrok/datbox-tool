@@ -330,6 +330,19 @@ body { display: flex; flex-direction: column; background: var(--dbx-app-image) v
 :root[data-dsc-skin] header.dex-shell > button { padding: 2px 8px; font-size: 12px; line-height: 1.2; white-space: nowrap; }
 /* WWW_HOUSES 20261213: the history arrows are the same titlebar button as deck / decks / bins */
 :root[data-dsc-skin] header.dex-shell .navhist > button { width: auto; min-width: 28px; padding: 2px 8px; font-size: 12px; line-height: 1.2; }
+/* DBX polish 20261220: header buttons stay on one line in the rom's own look too (was skin-only, line above) */
+:where(:root:not([data-dsc-skin])) header[data-deck-chrome] button { white-space: nowrap; }
+/* DBX polish 20261220: narrow windows. The desk header wraps onto taller rows instead of clipping button labels
+   (own look) or pushing the page past the right edge (skins such as elle.www). Buttons keep their full width,
+   and the breadcrumb gets a readable minimum and moves to its own row when it no longer fits. Wide windows
+   (1024px and up) are unchanged. */
+@media (max-width: 1023px) {
+  header[data-deck-chrome] { min-width: 0; max-width: 100%; }
+  :where(:root:not([data-dsc-skin])) header[data-deck-chrome] { flex-wrap: wrap; height: auto; min-height: var(--dex-cap-h); flex: 0 0 auto; row-gap: 4px; padding-top: 4px; padding-bottom: 4px; }
+  :root[data-dsc-skin] header.dex-shell { flex-wrap: wrap; height: auto; row-gap: 4px; padding-top: 4px; padding-bottom: 4px; }
+  header[data-deck-chrome] > button, header[data-deck-chrome] > .navhist { flex-shrink: 0; }
+  header[data-deck-chrome] .crumbs { flex: 1 1 auto; min-width: min(12em, 100%); }
+}
 .chip { font-family: var(--dbx-font-label); font-size: 11px; letter-spacing: .06em; background: var(--dbx-chip); color: var(--dbx-chip-ink); box-shadow: var(--dbx-chip-bevel); padding: 2px 6px; border-radius: var(--dbx-chip-r); }
 button { background: var(--dbx-btn); color: var(--dbx-btn-ink); border: 1px solid var(--dbx-btn-edge); border-radius: var(--dbx-btn-r); padding: 4px 10px; cursor: pointer; font: 13px var(--dbx-btn-font); letter-spacing: var(--dbx-btn-track); text-transform: var(--dbx-btn-case); box-shadow: var(--dbx-btn-bevel); }
 button:hover { background: var(--dbx-btn-hover); color: var(--dbx-btn-hover-ink); }
@@ -375,7 +388,7 @@ main { flex: 1; display: flex; min-height: 0; }
 .mdf::before { content: ""; flex: 0 0 9px; height: 12px; border: 1px solid var(--dbx-mute); border-top: 3px solid var(--dbx-accent); border-radius: var(--dbx-r-xs); background: var(--dbx-card); }
 .mdf.on::before { border-color: var(--dbx-select-ink); border-top-color: var(--dbx-accent); }
 .pc .md-kind { font: 10px var(--dbx-font-label); letter-spacing: .08em; color: var(--dbx-mute); white-space: nowrap; }
-#card { flex: 1 1 var(--dbx-card-min); min-width: var(--dbx-card-min); overflow-x: hidden; overflow-y: auto; background: var(--dbx-app-image) var(--dbx-app); padding: 18px 22px; }
+#card { flex: 1 1 var(--dbx-card-min); min-width: var(--dbx-card-min); overflow-x: hidden; overflow-y: auto; background: transparent; padding: 18px 22px; }
 .pc { max-width: 820px; margin: 0 auto; background: var(--dbx-card); color: var(--dbx-card-ink); border: 1px solid var(--dbx-card-edge); border-radius: var(--dbx-card-r); box-shadow: var(--dbx-card-shadow); overflow: visible; }
 .pc .top { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 14px 18px; border-bottom: 1px solid var(--dbx-card-edge); }
 .pc h2 { margin: 0; font-size: 19px; color: var(--dbx-card-head); flex: 1; min-width: 0; overflow-wrap: anywhere; }
@@ -807,7 +820,7 @@ form.cab-addrow { display: contents; }
   color: var(--dbx-field-ink); font: 12px var(--dbx-font-label);
 }
 .cab-chip-in:focus { outline: none; box-shadow: none; }
-.cab-chip-in::placeholder { color: var(--dbx-mute); }
+.cab-chip-in::placeholder { color: var(--dex-input-placeholder, var(--dbx-mute)); opacity: 1; }
 
 /* Edit shares quiet labels; forms and slips stay intact. */
 .cab-edit-row .rv-k {
@@ -841,9 +854,9 @@ form.cab-addrow { display: contents; }
 /* DBX_BINMGR 20261122: item menus, name sheet, bin manager. Tokens only. */
 .it.is-ctx { background: var(--dbx-select); color: var(--dbx-select-ink); box-shadow: var(--dbx-select-mark); }
 /* DBX_MGRCHROME 20261122: manager + context menus. No boxed rows. Ghost SVG actions. Tokens only. */
-#ctx { position: fixed; z-index: 12; min-width: 200px; background: var(--dbx-pop); color: var(--dbx-pop-ink); border: 1px solid var(--dbx-pop-edge); border-radius: var(--dbx-pop-r); padding: 4px; box-shadow: var(--dbx-pop-shadow); }
-#ctx button { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; background: transparent; color: inherit; border: 0; box-shadow: none; border-radius: var(--dbx-r); padding: 8px 12px; min-height: 44px; font: 13px var(--dbx-font); }
-#ctx button:hover, #ctx button:focus { background: var(--dbx-hover); color: var(--dbx-ink); outline: none; }
+#ctx { position: fixed; z-index: 12; min-width: 200px; background: var(--dex-role-menu, var(--dbx-pop)); background-image: var(--dex-role-menu-image, none); color: var(--dex-role-menu-ink, var(--dbx-pop-ink)); border: 1px solid var(--dex-role-menu-edge, var(--dbx-pop-edge)); border-radius: var(--dex-role-menu-radius, var(--dbx-pop-r)); padding: 4px; box-shadow: var(--dex-role-menu-shadow, var(--dbx-pop-shadow)); font-family: var(--dex-role-menu-font, var(--dbx-font)); }
+#ctx button { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; background: transparent; color: inherit; border: 0; box-shadow: none; border-radius: var(--dbx-r); padding: 8px 12px; min-height: 44px; font: var(--dex-role-menu-size, 13px) var(--dex-role-menu-font, var(--dbx-font)); }
+#ctx button:hover, #ctx button:focus { background: var(--dex-role-menu-hover, var(--dbx-hover)); color: var(--dex-role-menu-hover-ink, var(--dbx-ink)); outline: none; }
 #ctx button.is-danger:hover, #ctx button.is-danger:focus { color: var(--dbx-err); }
 #ctx .ico { flex: 0 0 18px; width: 18px; height: 18px; color: var(--dbx-mute); }
 #ctx button:hover .ico, #ctx button:focus .ico { color: currentColor; }
@@ -1083,7 +1096,7 @@ svg.pic-ink {
 .cab-srows .cab-gin.is-key, .cab-gadd .cab-gin.is-key { font: 11px var(--dbx-font-label); color: var(--dbx-mute); }
 .cab-srows .cab-gin:hover, .cab-gadd .cab-gin:hover { border-bottom-color: var(--dbx-mute); }
 .cab-srows .cab-gin:focus, .cab-gadd .cab-gin:focus { outline: none; background: var(--dbx-ghost-bg); color: var(--dbx-field-ink, var(--dbx-ink)); border-bottom-color: var(--dbx-ghost-focus); }
-.cab-srows .cab-gin::placeholder, .cab-gadd .cab-gin::placeholder { color: var(--dbx-mute); opacity: .8; }
+.cab-srows .cab-gin::placeholder, .cab-gadd .cab-gin::placeholder { color: var(--dex-input-placeholder, var(--dbx-mute)); opacity: 1; }
 .cab-srow textarea.cab-gin { width: 100%; margin: 0; min-height: 2.6em; line-height: 1.45; field-sizing: content; max-height: 12em; }
 .cab-gcheck { display: inline-flex; align-items: center; gap: 6px; font: 12px var(--dbx-font-label); color: var(--dbx-mute); cursor: pointer; }
 .cab-gcheck input { margin: 0; accent-color: var(--dbx-go); }
@@ -1322,7 +1335,7 @@ a.xl.xl-loc-crate,
 .cab-read .rv-note textarea.cab-nin { min-height: 3.2em; max-height: 14em; field-sizing: content; white-space: pre-wrap; overflow-wrap: anywhere; opacity: .92; }
 .cab-read .rv-note .cab-nin:hover { border-bottom-color: var(--dbx-slip-edge); }
 .cab-read .rv-note .cab-nin:focus { outline: none; background: var(--dbx-ghost-bg); color: var(--dbx-field-ink, var(--dbx-slip-ink)); border-bottom-color: var(--dbx-ghost-focus); }
-.cab-read .rv-note .cab-nin::placeholder { color: var(--dbx-mute); opacity: .8; }
+.cab-read .rv-note .cab-nin::placeholder { color: var(--dex-input-placeholder, var(--dbx-mute)); opacity: 1; }
 .cab-read .rv-note .cab-sx { width: 24px; height: 24px; min-height: 24px; padding: 0; display: inline-grid; place-items: center; background: transparent; color: var(--dbx-mute); border: 0; border-radius: var(--dbx-r-sm); box-shadow: none; }
 .cab-read .rv-note.cab-nrow .cab-nx { opacity: 0; }
 .cab-read .rv-note.cab-nrow:hover .cab-nx, .cab-read .rv-note.cab-nrow:focus-within .cab-nx { opacity: 1; }
