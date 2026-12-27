@@ -214,6 +214,18 @@ body.lux a.xl.lux-inline, body.lux .md a.xl.lux-inline, body.lux .cab-read a.xl.
   color: var(--lux-accent); font: inherit; text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--lux-accent) 45%, transparent); text-underline-offset: 3px; text-decoration-thickness: 1px;
 }
 body.lux a.xl.lux-inline:hover { text-decoration-color: var(--lux-accent); }
+/* Solar Alabaster: the gold accent #B5843A is too light for small text on the pale paper and pill tints.
+   Text that rides the accent (wiki-link pills, inline wiki links, the Loose ends count badge, the active column
+   heading, shortcut keys) takes a deep antique bronze instead. Icons and marks keep the gold. Orbital Obsidian is unchanged. */
+:root[data-dsc-skin="cc.dxl"] { --lux-bronze-ink: #5E4826; }
+:root[data-dsc-skin="cc.dxl"] body.lux .md a.xl:not(.lux-inline),
+:root[data-dsc-skin="cc.dxl"] body.lux a.xl.lux-inline,
+:root[data-dsc-skin="cc.dxl"] body.lux .cab-read a.xl.lux-inline,
+:root[data-dsc-skin="cc.dxl"] body.lux .lux-count,
+:root[data-dsc-skin="cc.dxl"] body.lux .col.act h4,
+:root[data-dsc-skin="cc.dxl"] body.lux .lux-keys kbd { color: var(--lux-bronze-ink); }
+:root[data-dsc-skin="cc.dxl"] body.lux a.xl.lux-inline { text-decoration-color: color-mix(in srgb, var(--lux-bronze-ink) 45%, transparent); }
+:root[data-dsc-skin="cc.dxl"] body.lux a.xl.lux-inline:hover { text-decoration-color: var(--lux-bronze-ink); }
 a.lux-facet { color: inherit; text-decoration: none; cursor: pointer; }
 a.lux-facet:hover { text-decoration: underline; text-underline-offset: 3px; }
 a.lux-loose { color: var(--lux-mute); border-bottom: 1px dotted var(--lux-mute); }
