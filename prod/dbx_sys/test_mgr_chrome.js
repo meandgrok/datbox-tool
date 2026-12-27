@@ -11,7 +11,7 @@ function ok(cond, msg) { if (!cond) { console.error("FAIL " + msg); process.exit
 ok(+((idx.match(/app\.js\?v=(\d{8})-/) || [])[1] || 0) >= 20261124, "app.js cache bust bumped");
 ok(+((idx.match(/app\.css\?v=(\d{8})-/) || [])[1] || 0) >= 20261124, "app.css cache bust bumped");
 ok(app.indexOf("var DBX_ICO") >= 0 && app.indexOf("viewBox=\"0 0 24 24\"") >= 0, "icon set uses a shared 24 viewBox");
-ok(app.indexOf("stroke=\"currentColor\"") >= 0 && app.indexOf("stroke-width=\"1.75\"") >= 0, "icons use currentColor and one stroke weight");
+ok(app.indexOf("stroke=\"currentColor\"") >= 0 && app.indexOf("stroke-width=\"2\"") >= 0, "icons use currentColor and one stroke weight");
 ["open","title","rename","move","up","down","hide","unhide","trash","reveal","folderPlus","deckPlus"].forEach((n) => {
   ok(app.indexOf(n + ":") >= 0 || app.indexOf("\"" + n + "\"") >= 0 || new RegExp(n + "\\s*:").test(app), "icon " + n + " is defined");
 });

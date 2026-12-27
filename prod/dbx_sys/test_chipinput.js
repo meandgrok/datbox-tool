@@ -84,7 +84,7 @@ ok((v2.cu.pins || []).map((p) => p.leaf).join("|") === "moth|owl", "pins gained 
 const edit = sandbox.cabTagsEditHTML(view);
 ok(/data-cab-tray="1"/.test(edit) && /class="cab-tray cab-chips"/.test(edit), "edit tags is one tray");
 ok(/id="addpin"/.test(edit) && /class="cab-chip-in"/.test(edit) && /placeholder="add a tag"/.test(edit), "tray ends in the add-a-tag input");
-ok(/cab-chip is-lock/.test(edit) && /title="from a #hashtag in the page text; edit the page to remove it"/.test(edit), "locked chips have the page-hashtag tooltip");
+ok(/cab-chip is-lock/.test(edit) && /data-tip="from a #hashtag in the page text; edit the page to remove it"/.test(edit), "locked chips have the page-hashtag tooltip");
 ok(/data-name="lock"/.test(edit), "locked chips use the lock icon");
 ok(/cab-chip is-pin/.test(edit) && /data-act="unpin"/.test(edit) && /cab-chip-x/.test(edit), "pin chips have a remove x");
 ok(!/is-lock[\s\S]{0,200}data-act="unpin"/.test(edit), "locked chips have no remove x");

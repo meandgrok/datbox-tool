@@ -145,13 +145,13 @@ ok(sandbox.deepCrate("?crate=" + A, "#crate=" + S) === A, "the query wins over t
   // arming
   const f2 = new Node("figure"); f2.className = "md-pic is-block"; f2.nodeType = 1; f2.matches = (s) => s === ".md-pic"; f2.tabIndex = -1;
   sandbox.armPic(f2);
-  ok(f2.tabIndex === 0 && f2.getAttribute("data-look") === "1" && /details/.test(f2.title), "a picture on a card can be focused and says it opens details");
+  ok(f2.tabIndex === 0 && f2.getAttribute("data-look") === "1" && /details/.test(f2.getAttribute("data-tip")), "a picture on a card can be focused and says it opens details");
   const miss = new Node("figure"); miss.className = "md-pic is-miss"; miss.nodeType = 1; miss.matches = (s) => s === ".md-pic"; miss.tabIndex = -1;
   sandbox.armPic(miss);
   ok(miss.tabIndex === -1 && miss.getAttribute("data-look") === null, "a picture that was not found is left alone");
 
   // wiring
-  ok(/if \(a\.classList\.contains\("xl-still"\)\) openLookPop\(a\.dataset\.crate, a\); else goCrate/.test(src), "a picture chip opens the look; a card chip still goes to the card");
+  ok(/if \(a\.classList\.contains\("xl-still"\)\) \{ if \(\$\("piclook"\) && LOOK\.at === a\) closeLookPop\(\); else \{ LOOK\.at = a; openLookPop\(a\.dataset\.crate, a\); \} \} else goCrate/.test(src), "a picture chip opens the look; a card chip still goes to the card");
   ok(/d\.desk !== "cc\.srf" \|\| d\.t !== "open-path"/.test(src) && /e\.source !== window\.parent \|\| e\.origin !== window\.__DESK_EMBED\.desk/.test(src), "the desk's open-path is accepted only from the desk frame");
   ok(/const bootReady = \(async/.test(src) && /try \{ await bootReady; \} catch \(e\) \{ return; \}\n  const want = deepCrate\(location\.search, location\.hash\)/.test(src), "the deep link runs after the usual boot settles");
   ok(/e\.key === "Escape" && \$\("piclook"\)/.test(src), "Esc puts the popover away");

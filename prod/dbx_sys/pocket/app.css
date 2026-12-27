@@ -13,9 +13,11 @@
   --pk-field-ink: var(--dex-role-field-ink, var(--pk-ink));
   --pk-field-edge: var(--dex-role-field-edge, rgba(120, 140, 200, .35));
   --pk-focus: var(--dex-role-field-focus, #6a8cff);
-  --pk-go: var(--dex-role-btn-primary, #6a8cff);
-  --pk-go-ink: var(--dex-role-btn-primary-ink, #0a0c12);
-  --pk-go-hover: var(--dex-role-btn-primary-hover, #a070ff);
+  --pk-go: var(--dex-role-cta-bg, var(--dex-role-btn-primary, linear-gradient(180deg, rgba(201, 165, 102, 0.34) 0%, rgba(164, 130, 74, 0.22) 100%)));
+  --pk-go-ink: var(--dex-role-cta-ink, var(--dex-role-btn-primary-ink, #F5E6C8));
+  --pk-go-hover: var(--dex-role-cta-bg-hover, var(--dex-role-btn-primary-hover, linear-gradient(180deg, rgba(201, 165, 102, 0.44) 0%, rgba(164, 130, 74, 0.30) 100%)));
+  --pk-go-edge: var(--dex-role-cta-border, var(--dex-role-btn-primary-edge, rgba(220, 184, 118, 0.56)));
+  --pk-go-inset: var(--dex-role-cta-inset, inset 0 1px 0 rgba(255, 236, 196, 0.18));
   --pk-btn: var(--dex-role-btn, #1c2030);
   --pk-btn-ink: var(--dex-role-btn-ink, var(--pk-ink));
   --pk-pop: var(--dex-role-pop, #1c2030);
@@ -71,7 +73,7 @@ button { cursor: pointer; }
 }
 .pk-btn:active { background: var(--pk-hover); }
 .pk-go {
-  width: 100%; min-height: 58px; padding: 0 20px; border: 0; border-radius: var(--pk-radius-sm);
+  width: 100%; min-height: 58px; padding: 0 20px; border: 1px solid var(--pk-go-edge); box-shadow: var(--pk-go-inset); border-radius: var(--pk-radius-sm);
   background: var(--pk-go); color: var(--pk-go-ink); font-size: 18px; font-weight: 700; letter-spacing: .02em;
 }
 .pk-go:disabled { opacity: .55; }
@@ -310,3 +312,9 @@ button { cursor: pointer; }
 .pk-nform .pk-note { margin: 12px 2px 0; }
 .pk-nform .pk-note:empty { display: none; }
 .pk-nform .pk-go { margin-top: 18px; }
+.rw-tip {
+  position: fixed; z-index: 2147483001; max-width: 280px; padding: 6px 10px; pointer-events: none;
+  border: 1px solid var(--dex-role-tip-edge, var(--pk-go-edge)); border-radius: var(--dex-role-radius-ctrl, var(--pk-radius-sm));
+  background: var(--dex-role-tip, var(--pk-pop)); color: var(--dex-role-tip-ink, var(--pk-ink));
+  box-shadow: var(--dex-pop-shadow, 0 8px 24px rgba(0, 0, 0, .35)); font: 500 12px/1.35 var(--pk-font);
+}

@@ -24,7 +24,7 @@ vm.runInNewContext(escSrc + "\n" + ["houseLetter", "houseName", "cabMark", "hous
 const R = sb.R;
 ok(["io", "ab", "cu", "dx", "tps"].map(R.houseLetter).join(" ") === "IO AB CU DX TPS", "every house shows its whole code");
 ok(!/>[IACDT]</.test(["io", "ab", "cu", "dx", "tps"].map(R.cabMark).join("")), "no single-letter marks");
-ok(/title="IO · Librarian">IO</.test(R.cabMark("io")) && /title="TPS · Stamps">TPS</.test(R.cabMark("tps")), "marks carry the system name");
+ok(/data-tip="IO · Librarian">IO</.test(R.cabMark("io")) && /data-tip="TPS · Stamps">TPS</.test(R.cabMark("tps")), "marks carry the system name");
 const opts = R.metaKindOptions("cu|input");
 const vals = [...opts.matchAll(/value="([^"]+)"/g)].map((m) => m[1]);
 ok(vals.join(",") === "io|input,cu|input,ab|input,dx|input", "meta dropdown: IO CU AB DX, line only, no TPS");
@@ -47,7 +47,7 @@ ok(two.wk("dbx.deck") === "dbx.deck~win2" && two.wk("dbx.w.0") === "dbx.w.0~win2
 ok(bad.DBX_WIN === "x", "window tag is cleaned");
 ["dbx.deck", "dbx.split", "dbx.follow"].forEach((k) => ok(!new RegExp("(get|set)Item\\(\"" + k.replace(".", "\\.") + "\"").test(src), k + " is always window-scoped"));
 ok(/sessionStorage\.getItem\(wk\("dbx\.navhist\./.test(src) && /function histKey\(\) \{ return wk\(/.test(src), "history is window-scoped (Surface pop-outs share one sessionStorage)");
-ok(/<button id="newwinbtn" type="button"[^>]*>New window<\/button>/.test(html), "New window button in the title bar");
+ok(/<button id="newwinbtn" type="button"[^>]*data-ico="pop"[^>]*aria-label="New window"[^>]*><\/button>/.test(html), "New window button in the sidebar");
 ok(/t: "popout", url, key: "win2", title: "DATBOX 2", w: 1100, h: 700/.test(src), "desk pop-out is cc.dbx~win2 at full size");
 ok(/host\.new_window\(url, 0, 0, 0, 0, "DATBOX 2", ""\)/.test(src), "Deck Host window has no house key, so it is not a locked rail");
 ok(/window\.open\(url, "_blank"\)/.test(src) && /\?win=win2/.test(src), "browser fallback opens ?win=win2");

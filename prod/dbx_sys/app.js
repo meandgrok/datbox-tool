@@ -43,6 +43,7 @@ function colW(i) { const v = +localStorage.getItem(wk("dbx.w." + i)); return Mat
 function setColW(i, w) { localStorage.setItem(wk("dbx.w." + i), Math.round(Math.max(i ? W_MIN : W_FIRST, w))); }
 function splitW() { return +localStorage.getItem(wk("dbx.split")) || 0; }
 function applySplit() {
+  if (typeof luxApplySplit === "function" && luxApplySplit()) return;
   const c = $("cols"), s = splitW();
   const max = Math.max(W_FIRST, window.innerWidth - CARD_MIN - 5);
   c.style.width = s ? Math.min(s, max) + "px" : "";
@@ -85,24 +86,26 @@ function drawMenu() {
   $("menu").innerHTML = rows.map((d) => `<div class="d${d.id === st.deck ? " on" : ""}" data-id="${esc(d.id)}">${esc(deckLabel(d))}<small>${esc(d.path)}</small></div>`).join("")
     + (rows.length ? "<hr>" : "") + '<div class="d" data-add="1">+ New deck\u2026</div>';
 }
-$("deckbtn").onclick = () => { drawMenu(); $("menu").hidden = !$("menu").hidden; };
-$("menu").onclick = (e) => {
+$("deckbtn").onclick = () => { const was = !$("menu").hidden; drawMenu(); $("menu").hidden = was; $("deckbtn").setAttribute("aria-expanded", was ? "false" : "true"); if (!was && typeof luxPlaceDeckMenu === "function") luxPlaceDeckMenu(); };
+$("menu").onclick = async (e) => {
   if (st.skipClick && Date.now() < st.skipClick) { e.preventDefault(); return; }
   const d = e.target.closest(".d"); if (!d) return;
-  $("menu").hidden = true;
+  $("menu").hidden = true; $("deckbtn").setAttribute("aria-expanded", "false");
   if (d.dataset.add) return openSheet();
-  if (!cabLeaveOk()) return;
+  if (!(await cabLeaveOk())) return;
   histCaptureScroll();
   st.deck = d.dataset.id; localStorage.setItem(wk("dbx.deck"), st.deck);
   st.path = []; st.pick = null; st.card = null; st.edit = false; st.cabOpen = true; mdReset();
   refresh().then(histCommit);
 };
 document.addEventListener("click", (e) => {
-  if (!e.target.closest("#menu,#deckbtn")) $("menu").hidden = true;
+  if (!e.target.closest("#menu,#deckbtn")) { $("menu").hidden = true; $("deckbtn").setAttribute("aria-expanded", "false"); }
   if (!e.target.closest("#ctx,.more,#namesheet,#binsheet")) closeCardMenu();
 });
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
+  if (typeof luxEscape === "function" && luxEscape(e)) { e.preventDefault(); return; }
+  if ($("menu") && !$("menu").hidden && (!$("ctx") || $("ctx").hidden)) { e.preventDefault(); $("menu").hidden = true; $("deckbtn").setAttribute("aria-expanded", "false"); return; }
   if ($("ctx") && !$("ctx").hidden) { e.preventDefault(); closeCardMenu(); }
   else if (isModalOpen($("namesheet"))) { e.preventDefault(); finishName(null); }
   else if (isModalOpen($("movesheet"))) { e.preventDefault(); closeMoveSheet(); }
@@ -231,7 +234,7 @@ async function loadCols() {
 }
 function drawCols() {
   const box = $("cols"); box.innerHTML = "";
-  if (!deckOf()) { box.innerHTML = '<div class="col first act"><h4>NO DECK</h4><div class="list"><div class="empty">New deck from the header.</div></div></div>'; return; }
+  if (!deckOf()) { box.innerHTML = '<div class="col first act"><h4>NO DECK</h4><div class="list"><div class="empty">No deck yet.</div></div></div>'; if (typeof luxAfterCols === "function") luxAfterCols(box); return; }
   const act = st.cols.length - 1;
   st.cols.forEach((items, d) => {
     const col = document.createElement("div");
@@ -240,14 +243,14 @@ function drawCols() {
     const headMeta = (st.colHeads && st.colHeads[d]) || {};
     const head = headMeta.title || (d ? st.path[d - 1] : deckLabel(deckOf()));
     const headId = headMeta.name || head;
-    let html = `<h4 data-col="${d}" title="${esc(headId)}">${esc(String(head).toUpperCase())}</h4><div class="list">`;
+    let html = `<h4 data-col="${d}" data-tip="${esc(headId)}">${esc(String(head).toUpperCase())}</h4><div class="list">`;
     for (const it of items) {
       const on = st.path[d] === it.name || (d === st.path.length && st.pick === it.name);
       const cls = it.kind === "bin" ? "bin" : it.kind === "card" ? "card" : it.kind === "md" ? "mdf" : "other";
       const label = it.kind === "card" ? (it.title || it.name.replace(/\.rosedoc$/i, "")) : (it.title || it.name);
       const tip = (it.title && it.title !== it.name) ? (it.title + " \u00b7 " + it.name) : it.name;
       const more = it.kind === "bin" ? `<span class="n">${it.count}</span>` : "";
-      html += `<div class="it ${cls}${on ? " on" : ""}" data-n="${esc(it.name)}" data-k="${it.kind}" data-t="${esc(label)}" title="${esc(tip)}"><span>${esc(label)}</span>${more}</div>`;
+      html += `<div class="it ${cls}${on ? " on" : ""}" role="button" tabindex="0" data-n="${esc(it.name)}" data-k="${it.kind}" data-t="${esc(label)}" data-tip="${esc(tip)}">${ico(it.kind === "bin" ? (on ? "folderOpen" : "folder") : it.kind === "card" ? "cardIc" : "file")}<span>${esc(label)}</span>${more}</div>`;
     }
     if (!items.length) html += '<div class="other" style="padding:6px 8px">empty bin</div>';
     html += "</div>";
@@ -255,7 +258,7 @@ function drawCols() {
     if (addingHere) {
       html += `<div class="tools"><input id="newname" placeholder="${st.adding.kind === "bin" ? "new bin name" : "new card title"}"></div>${st.terr ? `<div class="terr">${esc(st.terr)}</div>` : ""}`;
     } else {
-      html += `<div class="tools"><button type="button" data-new="card" data-d="${d}">+ New card</button><button type="button" data-new="bin" data-d="${d}">+ New bin</button></div>`;
+      html += `<div class="tools"><button type="button" data-new="card" data-d="${d}" data-tip="New card in ${esc(head)}" aria-label="New card in ${esc(head)}">${ico("cardPlus")}<span>New card</span></button><button type="button" data-new="bin" data-d="${d}" data-tip="New bin in ${esc(head)}" aria-label="New bin in ${esc(head)}">${ico("folderPlus")}<span>New bin</span></button></div>`;
     }
     col.innerHTML = html;
     col.onclick = (e) => {
@@ -283,11 +286,12 @@ function drawCols() {
       openItemMenu("blank", st.path.slice(0, d).join("/"), (st.colHeads[d] && st.colHeads[d].title) || (deckOf() && deckOf().name), ev);
     });
     box.appendChild(col);
-    const g = document.createElement("div"); g.className = "grip"; g.title = "Drag to resize";
+    const g = document.createElement("div"); g.className = "grip"; g.setAttribute("data-tip", "Drag to resize");
     let w0 = 0;
     drag(g, (dx, done, start) => { if (start) w0 = colW(d); const w = Math.max(d ? W_MIN : W_FIRST, w0 + dx); col.style.width = w + "px"; if (done) setColW(d, w); });
     box.appendChild(g);
   });
+  if (typeof luxAfterCols === "function") luxAfterCols(box);
   const inp = $("newname");
   if (inp) {
     inp.focus();
@@ -317,7 +321,7 @@ function drawCols() {
   }
 }
 async function pickItem(d, name, kind) {
-  if (!cabLeaveOk()) return;
+  if (!(await cabLeaveOk())) return;
   histCaptureScroll();
   st.adding = null; st.terr = ""; st.edit = false; st.cabOpen = true; st.tab = "all"; mdReset();
   if (kind === "bin") { st.path = st.path.slice(0, d).concat(name); st.pick = null; st.card = null; }
@@ -341,7 +345,7 @@ async function loadCard() {
   st.card = null;
   if (isMdName(st.pick)) return loadMd();
   st.md = null;
-  if (!st.pick || !/\.rosedoc$/i.test(st.pick)) return;
+  if (!st.pick || !/\.rosedoc$/i.test(st.pick)) { if (typeof luxLoadWiki === "function") await Promise.all([luxLoadWiki(), loadXidx()]); return; }
   const j = await api("api/card?" + q({ d: st.deck, p: st.path.concat(st.pick).join("/") }));
   st.card = j.ok ? j : { error: j.error };
   if (j.ok && j.header && j.header.template) await loadTpls();  /* DBX_TPL */
@@ -356,7 +360,7 @@ async function loadCard() {
   if (j.ok) {
     const [cj] = await Promise.all([api("api/crate?" + q({ d: st.deck, p: st.path.concat(st.pick).join("/") })), loadXidx()]);
     adoptCrate(cj);
-    await loadBacklinks(ownCrate());
+    await Promise.all([loadBacklinks(ownCrate()), typeof luxLoadWiki === "function" ? luxLoadWiki() : null]);
   }
 }
 /* DBX_MAINCARD 20261023: small safe markdown renderer for the main card.
@@ -381,7 +385,7 @@ function mdInline(t) {
   const pics = [];
   t = t.replace(/!\[([^\]]*)\]\((?:crate\.)?([0-9A-Fa-f]{16})\)/g, (_, a, hex) => { pics.push(picHTML(a, hex, false)); return "\u0002" + (pics.length - 1) + "\u0002"; });
   t = t.replace(/!\[([^\]]*)\]\(([^)\s]+)[^)]*\)/g, (_, a) => `<span class="md-img">[${a || "image"}]</span>`);
-  t = t.replace(/\[([^\]]+)\]\(([^)\s]+)[^)]*\)/g, (_, a, h) => /^(https?:|mailto:|#)/i.test(h.replace(/&amp;/g, "&")) ? `<a href="${h}" target="_blank" rel="noopener">${a}</a>` : `<span class="md-lnk" title="${h}">${a}</span>`);
+  t = t.replace(/\[([^\]]+)\]\(([^)\s]+)[^)]*\)/g, (_, a, h) => /^(https?:|mailto:|#)/i.test(h.replace(/&amp;/g, "&")) ? `<a href="${h}" target="_blank" rel="noopener">${a}</a>` : `<span class="md-lnk" data-tip="${h}">${a}</span>`);
   t = t.replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, '$1<a href="$2" target="_blank" rel="noopener">$2</a>');
   t = t.replace(/\*\*([^*\n]+)\*\*|__([^_\n]+)__/g, (_, a, b) => `<strong>${a || b}</strong>`);
   t = t.replace(/(^|[^*\w])\*([^*\n]+)\*(?!\*)/g, "$1<em>$2</em>").replace(/(^|[^_\w])_([^_\n]+)_(?![_\w])/g, "$1<em>$2</em>");
@@ -422,7 +426,7 @@ function picMiss(img) {
   box.classList.add("is-miss");
   const ph = document.createElement("span");
   ph.className = "md-pic-miss";
-  ph.title = "No picture with this crate in your connections (or File Cabinet is closed)";
+  ph.setAttribute("data-tip", "No picture with this crate in your connections (or File Cabinet is closed)");
   ph.innerHTML = PIC_MISS_SVG + `<span class="md-pic-miss-t">picture not found</span><span class="md-pic-miss-id">${esc(box.getAttribute("data-crate") || "")}</span>`;
   img.replaceWith(ph);
 }
@@ -447,25 +451,25 @@ function xlChip(rawEsc, aliasEsc, kind) {
   const raw = unesc(rawEsc), alias = unesc(aliasEsc || "").trim();
   const { id, row } = xlFind(raw);
   const typed = kind === "^" ? "^" + raw : "[[" + raw + (alias ? "|" + alias : "") + "]]";
-  if (!row) return `<span class="xl xl-miss" title="${esc(typed)} · not found in your decks">${esc(alias || raw)}</span>`;
+  if (!row) return `<span class="xl xl-miss" data-tip="${esc(typed)} · not found in your decks">${esc(alias || raw)}</span>`;
   const pic = row.kind === "still";
   const where = (pic ? " · picture" : "") + (row.deck_name ? " · " + esc(row.deck_name) : "");
-  return `<a href="#" class="xl${pic ? " xl-still" : ""} h-${row.house || "none"}" data-crate="${esc(row.crate)}" title="${esc(row.crate)}${where}">${esc(alias || row.title || row.crate)}</a>`;
+  return `<a href="#" class="xl${pic ? " xl-still" : ""} h-${row.house || "none"}" data-crate="${esc(row.crate)}" data-tip="${esc(row.crate)}${where}">${esc(alias || row.title || row.crate)}</a>`;
 }
 function xlNode(val) {
   const wiki = xlWiki(val);
   if (wiki) {
     const hit = xlFind(wiki).row;
-    if (!hit) return `<span class="rv-node"><span class="xl xl-miss xl-red" title="${esc("[[" + wiki + "]]")} · no page called that yet; it links itself once one exists">${esc(wiki)}</span></span>`;
+    if (!hit) return `<span class="rv-node"><span class="xl xl-miss xl-red" data-tip="${esc("[[" + wiki + "]]")} · no page called that yet; it links itself once one exists">${esc(wiki)}</span></span>`;
     val = hit.crate;
   }
   const id = xlNorm(val);
   if (!id) return `<span class="rv-node">${esc(val || "—")}</span>`;
   const row = (st.xidx || []).find((r) => r.crate === id);
-  if (id === ownCrate()) return `<span class="rv-node"><span class="xl xl-self h-${(row && row.house) || "none"}" title="${esc(id)} · this card">${esc((row && row.title) || "this card")}</span></span>`;
-  if (!row) return `<span class="rv-node"><span class="xl xl-miss" title="${esc(id)} · not found in your decks">${esc(id)}</span></span>`;
+  if (id === ownCrate()) return `<span class="rv-node"><span class="xl xl-self h-${(row && row.house) || "none"}" data-tip="${esc(id)} · this card">${esc((row && row.title) || "this card")}</span></span>`;
+  if (!row) return `<span class="rv-node"><span class="xl xl-miss" data-tip="${esc(id)} · not found in your decks">${esc(id)}</span></span>`;
   const pic = row.kind === "still";
-  return `<span class="rv-node"><a href="#" class="xl${pic ? " xl-still" : ""} h-${row.house || "none"}" data-crate="${esc(id)}" title="${esc(id)}${pic ? " · picture" : ""}">${esc(row.title || id)}</a></span>`;
+  return `<span class="rv-node"><a href="#" class="xl${pic ? " xl-still" : ""} h-${row.house || "none"}" data-crate="${esc(id)}" data-tip="${esc(id)}${pic ? " · picture" : ""}">${esc(row.title || id)}</a></span>`;
 }
 async function loadXidx(force) {
   if (!force && st.xidx && Date.now() - st.xidxAt < 10000) return false;
@@ -496,7 +500,7 @@ function houseName(h) {
 function cabMark(h) {
   const letter = houseLetter(h);
   const name = ({ io: "Librarian", cu: "Gamemaker", ab: "Detective", dx: "Developer", tps: "Stamps" }[h] || "");
-  return letter ? `<span class="cab-mark h-${h}" title="${esc(letter + " · " + name)}">${letter}</span>` : "";
+  return letter ? `<span class="cab-mark h-${h}" data-tip="${esc(letter + " · " + name)}">${letter}</span>` : "";
 }
 function guessHouse(section, items) {
   const allowed = section === "notes" ? ["io", "cu", "ab", "dx", "tps"]
@@ -519,11 +523,11 @@ function houseSwapHTML(section, picked, houses) {
   const locked = section === "crates" || section === "tags";
   const set = houses || (section === "notes" ? ["io", "cu", "ab", "dx", "tps"] : ["io", "cu", "ab", "dx"]);
   if (locked) {
-    return `<span class="cab-swap is-locked" title="Filed in CU · Gamemaker"><span class="cab-swap-btn h-cu on" aria-hidden="true">CU</span><span class="cab-swap-lab">CU</span></span>`;
+    return `<span class="cab-swap is-locked" data-tip="Filed in CU · Gamemaker"><span class="cab-swap-btn h-cu on" aria-hidden="true">CU</span><span class="cab-swap-lab">CU</span></span>`;
   }
   const names = { io: "Librarian", cu: "Gamemaker", ab: "Detective", dx: "Developer", tps: "Stamps" };
   return `<span class="cab-swap" data-section="${section}" role="group" aria-label="Cabinet">`
-    + set.map((h) => `<button type="button" class="cab-swap-btn h-${h}${h === picked ? " on" : ""}" data-guess="${h}" data-section="${section}" title="${houseLetter(h)} · ${names[h] || ""}" aria-label="${houseLetter(h)} · ${names[h] || ""}" aria-pressed="${h === picked ? "true" : "false"}">${houseLetter(h)}</button>`).join("")
+    + set.map((h) => `<button type="button" class="cab-swap-btn h-${h}${h === picked ? " on" : ""}" data-guess="${h}" data-section="${section}" data-tip="${houseLetter(h)} · ${names[h] || ""}" aria-label="${houseLetter(h)} · ${names[h] || ""}" aria-pressed="${h === picked ? "true" : "false"}">${houseLetter(h)}</button>`).join("")
     + `</span>`;
 }
 function crateLinkCount(v) {
@@ -579,7 +583,7 @@ function crateRowOf(val) {
 }
 function crateIdCopyHTML(id) {
   if (!id) return "";
-  return `<button type="button" class="xl-loc-id" data-crate-copy="${esc(id)}" title="${esc(id)}" aria-label="${esc("Copy " + id)}">${ico("crateId")}</button>`;
+  return `<button type="button" class="xl-loc-id" data-crate-copy="${esc(id)}" data-tip="${esc(id)}" aria-label="${esc("Copy " + id)}">${ico("crateId")}</button>`;
 }
 function crateLocText(info, withName) {
   const bits = [];
@@ -616,15 +620,15 @@ function crateLocHTML(info, opts) {
     + (info.red ? " xl-red" : "")
     + (pic ? " xl-still" : "");
   let name;
-  if (self) name = `<span class="${nameCls}" title="${esc(id)} · this card">${esc(title)}</span>`;
+  if (self) name = `<span class="${nameCls}" data-tip="${esc(id)} · this card">${esc(title)}</span>`;
   else if (miss || !id || opts.plain) {
     const tip = info.red ? `[[${title}]] · no page called that yet; it links itself once one exists` : miss ? `${id || title} · not found in your decks` : "";
-    name = `<span class="${nameCls}"${tip ? ` title="${esc(tip)}"` : ""}>${esc(title)}</span>`;
+    name = `<span class="${nameCls}"${tip ? ` data-tip="${esc(tip)}"` : ""}>${esc(title)}</span>`;
   } else name = `<a href="#" class="${nameCls}" data-crate="${esc(id)}">${esc(title)}</a>`;
   const segs = [];
   if (deck) segs.push(`<span class="xl-loc-deck">${esc(deck)}</span>`);
   if (skipped.length) {
-    segs.push(`<span class="xl-loc-skip" title="${esc(full)}" aria-label="${esc(skipped.join(" | "))}">…</span>`);
+    segs.push(`<span class="xl-loc-skip" data-tip="${esc(full)}" aria-label="${esc(skipped.join(" | "))}">…</span>`);
   }
   if (parent) segs.push(`<span class="xl-loc-parent">${esc(parent)}</span>`);
   const pathBits = [];
@@ -638,7 +642,7 @@ function crateLocHTML(info, opts) {
   if (pathBits.length) parts.push(`<span class="xl-loc-path">${pathBits.join("")}</span>`);
   parts.push(name);
   parts.push(crateIdCopyHTML(id));
-  const wrapTitle = (!miss && full) ? ` title="${esc(full)}"` : "";
+  const wrapTitle = (!miss && full) ? ` data-tip="${esc(full)}"` : "";
   return `<span class="${cls}"${wrapTitle}>${opts.lead || ""}${parts.join("")}</span>`;
 }
 function crateScanTitle(info) {
@@ -664,18 +668,18 @@ function backRowsOf(kind) {
 function incomingMetaHTML() {
   return backRowsOf("meta").map((l) => {
     const h = /^(io|cu|ab|dx)$/.test(l.meta_house || "") ? l.meta_house : "none";
-    return `<span class="rv-f h-${h} is-in" title="Set in ${esc(l.title || l.crate)}'s Cabinet meta; edit it there">${cabMark(h)}<span class="rv-k">${esc(l.rel || "meta")}</span>`
-      + `<span class="rv-v"><a href="#" class="xl h-${esc(l.house || "none")}" data-crate="${esc(l.crate)}" title="${esc(l.crate)}">${esc(l.title || l.crate)}</a> <span class="xl-dir">from that card</span></span></span>`;
+    return `<span class="rv-f h-${h} is-in" data-tip="Set in ${esc(l.title || l.crate)}'s Cabinet meta; edit it there">${cabMark(h)}<span class="rv-k">${esc(l.rel || "meta")}</span>`
+      + `<span class="rv-v"><a href="#" class="xl h-${esc(l.house || "none")}" data-crate="${esc(l.crate)}" data-tip="${esc(l.crate)}">${esc(l.title || l.crate)}</a> <span class="xl-dir">from that card</span></span></span>`;
   }).join("");
 }
 function incomingWordHTML() {
   const me = ((st.card && cardTitleOf(st.card)) || "").split(/\s+/).join(" ").trim().toLowerCase();
   const node = (w) => String(w || "").split(/\s+/).join(" ").trim().toLowerCase() === me
-    ? `<span class="rv-node"><span class="xl xl-self" title="this card">${esc(w)}</span></span>`
-    : `<span class="rv-node">${esc(w || "—")}</span>`;
-  return backRowsOf("word").map((l) => `<span class="rv-thr h-cu is-in" title="Written on ${esc(l.title || l.crate)}; edit it there">${cabMark("cu")}${node(l.from)}`
+    ? `<span class="rv-node"><span class="xl xl-self" data-tip="this card">${esc(w)}</span></span>`
+    : (typeof luxThreadNode === "function" ? luxThreadNode(w) : `<span class="rv-node">${esc(w || "—")}</span>`);
+  return backRowsOf("word").map((l) => `<span class="rv-thr h-cu is-in" data-tip="Written on ${esc(l.title || l.crate)}; edit it there">${cabMark("cu")}${node(l.from)}`
     + `<span class="rv-rel">› ${esc(l.rel || "is")} ›</span>${node(l.to)}`
-    + `<span class="rv-node xl-dir">on <a href="#" class="xl h-${esc(l.house || "none")}" data-crate="${esc(l.crate)}" title="${esc(l.crate)}">${esc(l.title || l.crate)}</a></span></span>`).join("");
+    + `<span class="rv-node xl-dir">on <a href="#" class="xl h-${esc(l.house || "none")}" data-crate="${esc(l.crate)}" data-tip="${esc(l.crate)}">${esc(l.title || l.crate)}</a></span></span>`).join("");
 }
 function incomingLinkRows(scan) {
   const b = st.back;
@@ -688,12 +692,12 @@ function incomingLinkRows(scan) {
       const info = crateRowOf(l.crate);
       if (l.title) info.title = l.title;
       const lab = mention ? "mentions" : metaRef ? (l.rel || "meta") + " · from" : (l.rel || "is");
-      return `<span class="rv-thr xl-row is-scan${mention ? " xl-mention" : ""}${metaRef ? " xl-metaref" : ""} is-in"${metaRef ? ' title="Set in that card\'s Cabinet meta"' : ""}>${ico("link")}<span class="rv-k">${esc(lab)}</span><span class="rv-crate">${crateScanTitle(info)}</span></span>`;
+      return `<span class="rv-thr xl-row is-scan${mention ? " xl-mention" : ""}${metaRef ? " xl-metaref" : ""} is-in"${metaRef ? ' data-tip="Set in that card\'s Cabinet meta"' : ""}>${ico("link")}<span class="rv-k">${esc(lab)}</span><span class="rv-crate">${crateScanTitle(info)}</span></span>`;
     }
     const rel = mention ? "mentions" : metaRef ? esc(l.rel || "meta") + " · from" : (l.reverse ? "‹ " + esc(l.rel || "is") + " ‹" : "› " + esc(l.rel || "is") + " ›");
     const dir = mention ? "mentioned in" : metaRef ? "meta ref" : "to here";
     return `<span class="rv-thr xl-row h-${h}${mention ? " xl-mention" : ""} is-in">${cabMark(h)}`
-      + `<span class="rv-node"><a href="#" class="xl h-${h}" data-crate="${esc(l.crate)}" title="${esc(l.crate)}">${esc(l.title || l.crate)}</a></span>`
+      + `<span class="rv-node"><a href="#" class="xl h-${h}" data-crate="${esc(l.crate)}" data-tip="${esc(l.crate)}">${esc(l.title || l.crate)}</a></span>`
       + `<span class="rv-rel">${rel}</span><span class="rv-node xl-here">this card</span>`
       + `<span class="xl-dir">${dir}</span></span>`;
   }).join("");
@@ -793,7 +797,7 @@ function bindAddForms(root, handlers) {
 
 function cabAddBtn(icon, id, label, attrs, typ) {
   const t = typ === "submit" ? "submit" : "button";
-  return `<button type="${t}" class="ico-text"${id ? ` id="${id}"` : ""}${attrs || ""} title="${esc(label)}" aria-label="${esc(label)}">${ico(icon)}<span>${esc(label)}</span></button>`;
+  return `<button type="${t}" class="ico-text"${id ? ` id="${id}"` : ""}${attrs || ""} data-tip="${esc(label)}" aria-label="${esc(label)}">${ico(icon)}<span>${esc(label)}</span></button>`;
 }
 function cabAddMetaHTML(v) {
   const items = [];
@@ -893,7 +897,7 @@ function cabSec(id, title, body, extra, cls, addForm, count, foldCls) {
     + `<span class="chev">${open ? "▾" : "▸"}</span><span class="rv-lab">${title}</span>`
     + `<span class="cab-fold-n">${n}</span></button>`
     + (extra ? `<div class="cab-fold-extra">${extra}</div>` : "")
-    + `</div><div class="cab-fold-body" id="cabsec-${esc(id)}"">`
+    + `</div><div class="cab-fold-body" id="cabsec-${esc(id)}">`
     + (body ? `<div class="${cls || "rv-row"}"${listRole}>${body}</div>` : '<div class="rv-empty">none yet</div>')
     + (addForm || "")
     + `</div></div>`;
@@ -910,8 +914,8 @@ async function goCrate(id) {
   if (!row) { await loadXidx(true); row = (st.xidx || []).find((r) => r.crate === id); }
   if (!row) return;
   if (row.kind === "still") { window.open("api/picture?crate=" + encodeURIComponent(id), "_blank", "noopener"); return; }  /* a picture is not a card: show it, stay here */
-  if (st.edit && pageDirty() && !confirm("Your page edits are not saved yet. Drop them?")) return;
-  if (!cabLeaveOk()) return;
+  if (st.edit && pageDirty() && !(await dbxConfirm("Your page edits are not saved yet. Drop them?"))) return;
+  if (!(await cabLeaveOk())) return;
   histCaptureScroll();
   const bits = String(row.path).split("/").filter(Boolean);
   const pick = bits.pop();
@@ -989,7 +993,7 @@ function lookHTML(j, shown) {
   return `<p class="pl-title">${esc(j.title || j.crate)}</p>`
     + (cap ? `<p class="pl-cap">${esc(cap)}</p>` : "")
     + (tags ? `<p class="pl-tags">${tags}</p>` : "")
-    + `<p class="pl-foot"><span class="pl-facts" title="${esc(j.crate)}">${esc(facts || j.crate)}</span>`
+    + `<p class="pl-foot"><span class="pl-facts" data-tip="${esc(j.crate)}">${esc(facts || j.crate)}</span>`
     + `<button type="button" class="pl-open" data-crate="${esc(j.crate)}" data-tfc="${esc(j.tfc_url || "")}">Open in File Cabinet \u203a</button></p>`;
 }
 async function fetchLook(crate) {
@@ -1019,6 +1023,8 @@ async function toggleLook(pic) {
   const id = xlNorm(pic.getAttribute("data-crate"));
   if (!id) return;
   const block = pic.classList.contains("is-block");
+  if (!block && $("piclook") && LOOK.at === pic) { closeLookPop(); return; }
+  LOOK.at = pic;
   if (block && pic.classList.contains("is-looked")) { closeLookInline(); return; }
   const seq = ++LOOK.seq;
   closeLookInline(); closeLookPop();
@@ -1049,7 +1055,7 @@ function armPic(n) {
   const list = n.matches && n.matches(".md-pic") ? [n] : (n.querySelectorAll ? Array.prototype.slice.call(n.querySelectorAll(".md-pic")) : []);
   list.forEach((p) => {
     if (p.getAttribute("data-look") || p.classList.contains("is-miss")) return;
-    p.setAttribute("data-look", "1"); p.tabIndex = 0; p.title = "Click for this picture's details";
+    p.setAttribute("data-look", "1"); p.tabIndex = 0; p.setAttribute("data-tip", "Click for this picture's details");
   });
 }
 if (typeof MutationObserver !== "undefined" && typeof document !== "undefined" && document.body) {
@@ -1160,7 +1166,7 @@ function copyCrateId(btn) {
   const done = () => {
     btn.classList.add("is-copied");
     btn.setAttribute("aria-label", "Copied " + id);
-    showCopiedCue(btn);
+    if (typeof dbxToast === "function") dbxToast("Copied " + id); else showCopiedCue(btn);
     if (btn._copiedAt) clearTimeout(btn._copiedAt);
     btn._copiedAt = setTimeout(() => {
       btn.classList.remove("is-copied");
@@ -1194,7 +1200,7 @@ document.addEventListener("click", (e) => {
   const pic = e.target.closest && e.target.closest(".md-pic");
   if (pic && pic.getAttribute("data-look") && !pic.classList.contains("is-miss") && !e.target.closest("a, button")) { toggleLook(pic); return; }
   const a = e.target.closest && e.target.closest("a.xl[data-crate]");
-  if (a) { e.preventDefault(); if (a.classList.contains("xl-still")) openLookPop(a.dataset.crate, a); else goCrate(a.dataset.crate); return; }
+  if (a) { e.preventDefault(); if (a.classList.contains("xl-still")) { if ($("piclook") && LOOK.at === a) closeLookPop(); else { LOOK.at = a; openLookPop(a.dataset.crate, a); } } else goCrate(a.dataset.crate); return; }
   if (!e.target.closest || !e.target.closest("#piclook")) closeLookPop();
   if (!e.target.closest || (!e.target.closest("#xlpick") && !e.target.closest("[data-xlpick]"))) closeXlPick();
 });
@@ -1289,9 +1295,9 @@ function printWordLink(w) {
   if (!raw) return "—";
   if (xlNorm(raw)) return xlNode(raw).replace(/^<span class="rv-node">|<\/span>$/g, "");
   const { row } = xlFind(raw);
-  if (row && row.crate !== ownCrate()) return `<a href="#" class="xl h-${row.house || "none"}" data-crate="${esc(row.crate)}" title="${esc(row.crate)}${row.deck_name ? " · " + esc(row.deck_name) : ""}">${esc(raw)}</a>`;
-  if (row) return `<span class="xl xl-self h-${row.house || "none"}" title="this card">${esc(raw)}</span>`;
-  return `<span class="xl xl-miss" title="${esc(raw)} · no card yet">${esc(raw)}</span>`;
+  if (row && row.crate !== ownCrate()) return `<a href="#" class="xl h-${row.house || "none"}" data-crate="${esc(row.crate)}" data-tip="${esc(row.crate)}${row.deck_name ? " · " + esc(row.deck_name) : ""}">${esc(raw)}</a>`;
+  if (row) return `<span class="xl xl-self h-${row.house || "none"}" data-tip="this card">${esc(raw)}</span>`;
+  return `<span class="xl xl-miss" data-tip="${esc(raw)} · no card yet">${esc(raw)}</span>`;
 }
 function printFields(v, h) {
   const order = [], by = {};
@@ -1310,8 +1316,8 @@ function printFields(v, h) {
 function printIncoming(h) {
   if (!/^(io|ab|dx)$/.test(h)) return "";
   return backRowsOf("meta").filter((l) => l.meta_house === h).map((l) =>
-    `<span class="rv-f h-${h} is-in" title="Set in ${esc(l.title || l.crate)}'s Cabinet meta; edit it there">${cabMark(h)}<span class="rv-k">${esc(l.rel || "meta")}</span>`
-    + `<span class="rv-v"><span class="xl-dir">from</span> <a href="#" class="xl h-${esc(l.house || "none")}" data-crate="${esc(l.crate)}" title="${esc(l.crate)}">${esc(l.title || l.crate)}</a></span></span>`).join("");
+    `<span class="rv-f h-${h} is-in" data-tip="Set in ${esc(l.title || l.crate)}'s Cabinet meta; edit it there">${cabMark(h)}<span class="rv-k">${esc(l.rel || "meta")}</span>`
+    + `<span class="rv-v"><span class="xl-dir">from</span> <a href="#" class="xl h-${esc(l.house || "none")}" data-crate="${esc(l.crate)}" data-tip="${esc(l.crate)}">${esc(l.title || l.crate)}</a></span></span>`).join("");
 }
 function printHouse(v, h) {
   if (h === "tps") return cabStampsReadRowsHTML(v, "");
@@ -1534,7 +1540,7 @@ function cabTagsEditHTML(v) {
     const key = cabTagKey(c.leaf);
     const lab = `<span class="cab-chip-lab">${c.kind === "lock" ? "#" : ""}${esc(c.leaf)}</span>`;
     if (c.kind === "lock") {
-      html += `<span class="cab-chip is-lock" data-key="${esc(key)}" title="from a #hashtag in the page text; edit the page to remove it" aria-label="#${esc(c.leaf)}, from the page text, read-only">${ico("lock")}${lab}</span>`;
+      html += `<span class="cab-chip is-lock" data-key="${esc(key)}" data-tip="from a #hashtag in the page text; edit the page to remove it" aria-label="#${esc(c.leaf)}, from the page text, read-only">${ico("lock")}${lab}</span>`;
     } else {
       html += `<span class="cab-chip is-pin h-${c.house}" data-ed="pin" data-key="${esc(key)}" data-leaf="${esc(c.leaf)}" tabindex="0" aria-label="Tag #${esc(c.leaf)}; Delete removes it">${ico("hash")}${lab}`
         + `<button type="button" class="cab-chip-x" data-act="unpin" data-leaf="${esc(c.leaf)}" aria-label="Remove ${esc(c.leaf)}">${ico("x")}</button></span>`;
@@ -1553,7 +1559,7 @@ function cabTagsViewHTML(v, hint) {
     const extra = i >= limit ? " is-extra" : "";
     const lab = `<span class="cab-chip-lab">${c.kind === "lock" ? "#" : ""}${esc(c.leaf)}</span>`;
     if (c.kind === "lock") {
-      chipHTML += `<span class="cab-chip is-lock${extra}" title="from a #hashtag in the page text; edit the page to remove it" aria-label="#${esc(c.leaf)}, from the page text, read-only">${ico("lock")}${lab}</span>`;
+      chipHTML += `<span class="cab-chip is-lock${extra}" data-tip="from a #hashtag in the page text; edit the page to remove it" aria-label="#${esc(c.leaf)}, from the page text, read-only">${ico("lock")}${lab}</span>`;
     } else {
       chipHTML += `<span class="cab-chip is-pin h-${c.house}${extra}" data-ed="pin"${hint}>${ico("hash")}${lab}</span>`;
     }
@@ -1565,8 +1571,9 @@ function cabTagsViewHTML(v, hint) {
   /* DBX_RAIL 20261213: a thread is a chip in the same tray as the tags (CU loom pin: from › rel › to). */
   (cu.threads || []).forEach((t, i) => {
     if (isCrateThread(t)) return;
-    chipHTML += `<span class="cab-chip is-thr h-cu" data-ed="thr" data-i="${i}"${hint}>${xlNode(t.from)}`
-      + `<span class="cab-chip-rel">› ${esc(t.rel || "is")} ›</span>${xlNode(t.to)}</span>`;
+    const node = typeof luxThreadNode === "function" ? luxThreadNode : xlNode;
+    chipHTML += `<span class="cab-chip is-thr h-cu" data-ed="thr" data-i="${i}"${hint}>${node(t.from)}`
+      + `<span class="cab-chip-rel">› ${esc(t.rel || "is")} ›</span>${node(t.to)}</span>`;
   });
   const threads = incomingWordHTML();
   let body = "";
@@ -2510,6 +2517,7 @@ function bindMetaCrate(fold) {
 function rvFieldValue(f) {
   const typ = (f && f.type) || "input";
   const v = f ? f.value : "";
+  if (typeof luxFieldValue === "function" && (typ === "input" || typ === "textbox")) { const lx = luxFieldValue(f); if (lx) return lx; }
   if (typ === "bool") return v ? "yes" : "no";
   if (typ === "time") { const w = String(v == null ? "" : when(v)); return w ? esc(w) : ""; }
   if (typ === "input") {
@@ -2621,8 +2629,8 @@ function metaKindOptions(pick) {
 function secOn(id) { return !!(st.secEdit && st.secEdit[id]); }
 function cabSecBtnHTML(id, title, editing) {
   if (!st.cab || st.cabEdit) return "";
-  if (editing) return `<button type="button" class="ico-btn cab-sec-btn is-done" data-sec-btn="${esc(id)}" title="Done" aria-label="Done editing ${esc(title)}" aria-controls="cabsec-${esc(id)}">${ico("check")}</button>`;
-  return `<button type="button" class="ico-btn cab-sec-btn" data-sec-btn="${esc(id)}" title="Edit ${esc(title)}" aria-label="Edit ${esc(title)}" aria-controls="cabsec-${esc(id)}">${ico("pencil")}</button>`;
+  if (editing) return `<button type="button" class="ico-btn cab-sec-btn is-done" data-sec-btn="${esc(id)}" data-tip="Done" aria-label="Done editing ${esc(title)}" aria-controls="cabsec-${esc(id)}">${ico("check")}</button>`;
+  return `<button type="button" class="ico-btn cab-sec-btn" data-sec-btn="${esc(id)}" data-tip="Edit ${esc(title)}" aria-label="Edit ${esc(title)}" aria-controls="cabsec-${esc(id)}">${ico("pencil")}</button>`;
 }
 function cabSecNoteHTML(id) {
   const n = st.secNote && st.secNote[id];
@@ -2679,7 +2687,7 @@ function cabMetaEditRowsHTML(v) {
     if (k === "title" || k === "tags" || k === "tag") continue;
     const val = ledVal(x);
     if (val === "") continue;
-    rows += `<div class="cab-srow is-ro h-none" title="From the page header; edit the page to change it"><span class="cab-mark" aria-hidden="true"></span>`
+    rows += `<div class="cab-srow is-ro h-none" data-tip="From the page header; edit the page to change it"><span class="cab-mark" aria-hidden="true"></span>`
       + `<span class="cab-srow-k">${esc(k)}</span><span class="cab-srow-v">${esc(val)}</span><span></span></div>`;
   }
   for (const h of ["io", "cu", "ab", "dx"]) {
@@ -2689,7 +2697,7 @@ function cabMetaEditRowsHTML(v) {
       rows += `<div class="cab-srow h-${h}" data-h="${h}" data-i="${i}">${cabMark(h)}`
         + `<input class="cab-gin is-key" data-sf="lab" data-h="${h}" data-i="${i}" type="text" value="${esc(lab)}" aria-label="Field label" autocomplete="off" list="dbxsl-${h}">`
         + metaValueControl(h, i, f)
-        + `<button type="button" class="ico-btn cab-sx" data-sx="1" data-h="${h}" data-i="${i}" title="Remove" aria-label="Remove field ${esc(lab || "untitled")}">${ico("x")}</button></div>`
+        + `<button type="button" class="ico-btn cab-sx" data-sx="1" data-h="${h}" data-i="${i}" data-tip="Remove" aria-label="Remove field ${esc(lab || "untitled")}">${ico("x")}</button></div>`
         + metaCratePrevBox(h, i, f);
     });
   }
@@ -2705,7 +2713,7 @@ function cabMetaAddHTML(v) {
     + `<select class="cab-pill" id="secaddkind" aria-label="House">${metaKindOptions(pick)}</select>`
     + `<input class="cab-gin is-key" id="secaddlab" type="text" placeholder="label" value="${esc(a.lab || "")}" aria-label="New field label" autocomplete="off" list="dbxsl-${esc(String(pick).split("|")[0])}">`
     + `<input class="cab-gin" id="secaddval" type="text" placeholder="value" value="${esc(a.val || "")}" aria-label="New field value" autocomplete="off" list="dbxsv">`
-    + `<button type="submit" class="ico-btn cab-sx is-add" title="Add field" aria-label="Add field">${ico("plus")}</button></form>`
+    + `<button type="submit" class="ico-btn cab-sx is-add" data-tip="Add field" aria-label="Add field">${ico("plus")}</button></form>`
     + `<div class="cab-mprev" id="secaddmprev" aria-live="polite"></div>`;
 }
 function cabMetaSecHTML(v, count) {
@@ -2715,7 +2723,7 @@ function cabMetaSecHTML(v, count) {
   const btn = cabSecBtnHTML("meta", "Cabinet meta", editing);
   if (!editing) {
     const after = cabSecNoteHTML("meta");
-    return cabSec("meta", "Cabinet meta", cabMetaReadRowsHTML(v, ' title="Double-click to edit"'), btn, "rv-row", after, n);
+    return cabSec("meta", "Cabinet meta", cabMetaReadRowsHTML(v, ' data-tip="Double-click to edit"'), btn, "rv-row", after, n);
   }
   const rows = cabMetaEditRowsHTML(v);
   const tail = cabMetaClashHTML() + `<div class="cab-srows-add">${cabMetaAddHTML(v)}</div>` + cabSecNoteHTML("meta");
@@ -3025,6 +3033,7 @@ function paintSection(id, focus) {
   else if (id === "tags") bindTagsSection(fresh);
   else bindMetaSection(fresh);
   paintCabChrome();
+  if (typeof luxAfterSection === "function") luxAfterSection(fresh);
   secFocus(fresh, focus, keep);
 }
 function bindMetaSection(fold) {
@@ -3210,7 +3219,7 @@ function cabTagsTrayHTML(v) {
     const key = cabTagKey(c.leaf);
     const lab = `<span class="cab-chip-lab">${c.kind === "lock" ? "#" : ""}${esc(c.leaf)}</span>`;
     if (c.kind === "lock") {
-      html += `<span class="cab-chip is-lock" data-key="${esc(key)}" title="from a #hashtag in the page text; edit the page to remove it" aria-label="#${esc(c.leaf)}, from the page text, read-only">${ico("lock")}${lab}</span>`;
+      html += `<span class="cab-chip is-lock" data-key="${esc(key)}" data-tip="from a #hashtag in the page text; edit the page to remove it" aria-label="#${esc(c.leaf)}, from the page text, read-only">${ico("lock")}${lab}</span>`;
     } else {
       html += `<span class="cab-chip is-pin h-${c.house}" data-key="${esc(key)}" data-leaf="${esc(c.leaf)}" tabindex="0" aria-label="Tag #${esc(c.leaf)}; Delete removes it">${ico("hash")}${lab}`
         + `<button type="button" class="cab-chip-x" data-sec-unpin="${esc(c.leaf)}" aria-label="Remove ${esc(c.leaf)}">${ico("x")}</button></span>`;
@@ -3229,7 +3238,7 @@ function cabTagsThreadRowsHTML(v) {
       + `<input class="cab-gin is-rel" data-tf="rel" ${at} type="text" value="${esc(t.rel || "is")}" aria-label="Thread relation" autocomplete="off">`
       + `<span class="cab-tsep" aria-hidden="true">›</span>`
       + `<input class="cab-gin" data-tf="to" ${at} type="text" value="${esc(t.to || "")}" aria-label="Thread to" autocomplete="off">`
-      + `<button type="button" class="ico-btn cab-sx" data-tx="1" ${at} title="Remove" aria-label="Remove thread ${esc(tagsThreadText(t))}">${ico("x")}</button></div>`;
+      + `<button type="button" class="ico-btn cab-sx" data-tx="1" ${at} data-tip="Remove" aria-label="Remove thread ${esc(tagsThreadText(t))}">${ico("x")}</button></div>`;
   });
   return rows;
 }
@@ -3242,7 +3251,7 @@ function cabTagsAddHTML() {
     + `<input class="cab-gin is-rel" id="secaddrel" type="text" placeholder="is" value="${esc(a.rel || "")}" aria-label="New thread relation" autocomplete="off">`
     + `<span class="cab-tsep" aria-hidden="true">›</span>`
     + `<input class="cab-gin" id="secaddto" type="text" placeholder="to" value="${esc(a.to || "")}" aria-label="New thread to" autocomplete="off">`
-    + `<button type="submit" class="ico-btn cab-sx is-add" title="Add thread" aria-label="Add thread">${ico("plus")}</button></form>`;
+    + `<button type="submit" class="ico-btn cab-sx is-add" data-tip="Add thread" aria-label="Add thread">${ico("plus")}</button></form>`;
 }
 function cabTagsClashHTML() {
   const c = st.secClash && st.secClash.tags;
@@ -3261,7 +3270,7 @@ function cabTagsSecHTML(v, count) {
   const title = "Cabinet tags and threads";
   const editing = secOn("tags") && !!st.cab && !st.cabEdit;
   const btn = cabSecBtnHTML("tags", title, editing);
-  if (!editing) return cabSec("tags", title, cabTagsViewHTML(v, ' title="Double-click to edit"'), btn, "cab-tags-body", cabSecNoteHTML("tags"), n);
+  if (!editing) return cabSec("tags", title, cabTagsViewHTML(v, ' data-tip="Double-click to edit"'), btn, "cab-tags-body", cabSecNoteHTML("tags"), n);
   const body = `<div class="cab-sgroup"><div class="cab-subhead">Tags</div>${cabTagsTrayHTML(v)}</div>`
     + `<div class="cab-sgroup"><div class="cab-subhead">Threads</div>${cabTagsThreadRowsHTML(v)}<div class="cab-srows-add">${cabTagsAddHTML()}</div></div>`;
   return cabSec("tags", title, body, btn, "cab-srows cab-tags-edit", cabTagsClashHTML() + cabSecNoteHTML("tags"), n, " is-editing");
@@ -3710,7 +3719,9 @@ function cabCratesReadRowsHTML(v, hint) {
     if (!isCrateThread(t)) return;
     crates += `<span class="rv-thr xl-row is-scan" data-ed="thr" data-i="${i}"${hint}>${ico("link")}<span class="rv-k">${esc(t.rel || "is")}</span><span class="rv-crate">${crateScanTitle(crateRowOf(crateScanPeer(t)))}</span></span>`;
   });
-  return crates + incomingLinkRows(true);
+  const inn = incomingLinkRows(true);
+  if (typeof luxLinkGroups === "function") return luxLinkGroups(crates, inn);
+  return crates + inn;
 }
 function cabCratesEditRowsHTML(v) {
   const me = ownCrate();
@@ -3721,11 +3732,11 @@ function cabCratesEditRowsHTML(v) {
     const at = `data-i="${i}"`;
     rows += `<div class="cab-srow cab-lrow${rev ? " is-rev" : ""}" ${at}><span class="cab-lico" aria-hidden="true">${ico("link")}</span>`
       + `<input class="cab-gin is-rel" data-lf="rel" ${at} type="text" value="${esc(t.rel || "is")}" aria-label="Relation" autocomplete="off">`
-      + `<span class="cab-lpeer">${rev ? '<span class="cab-tsep" title="stored as: that card › this card">‹</span>' : ""}${crateScanTitle(crateRowOf(crateScanPeer(t)))}</span>`
-      + `<button type="button" class="ico-btn cab-sx" data-lx="1" ${at} title="Unlink" aria-label="Unlink ${esc(linksPeerTitle(t))}">${ico("x")}</button></div>`;
+      + `<span class="cab-lpeer">${rev ? '<span class="cab-tsep" data-tip="stored as: that card › this card">‹</span>' : ""}${crateScanTitle(crateRowOf(crateScanPeer(t)))}</span>`
+      + `<button type="button" class="ico-btn cab-sx" data-lx="1" ${at} data-tip="Unlink" aria-label="Unlink ${esc(linksPeerTitle(t))}">${ico("x")}</button></div>`;
   });
   const inn = incomingLinkRows(true);
-  if (inn) rows += `<div class="cab-lin" title="set on the other card">${inn}</div>`;
+  if (inn) rows += `<div class="cab-lin" data-tip="set on the other card">${inn}</div>`;
   return rows;
 }
 function linksPreviewHTML(r) {
@@ -3749,7 +3760,7 @@ function cabLinksAddHTML(v) {
   return `<form class="cab-addrow cab-gadd cab-ladd" data-add="seclink" autocomplete="off"><span class="cab-lico" aria-hidden="true">${ico("link")}</span>`
     + `<input class="cab-gin is-rel" id="secaddlrel" type="text" placeholder="related to" value="${esc(a.rel || "")}" aria-label="Relation" autocomplete="off">`
     + `<input class="cab-gin" id="secaddcrate" type="text" placeholder="type a page title" value="${esc(a.q || "")}" aria-label="Page title or crate id" autocomplete="off" spellcheck="false">`
-    + `<button type="submit" class="ico-btn cab-sx is-add" title="Link" aria-label="Link">${ico("plus")}</button></form>`
+    + `<button type="submit" class="ico-btn cab-sx is-add" data-tip="Link" aria-label="Link">${ico("plus")}</button></form>`
     + `<div class="cab-lprev" id="seclprev" aria-live="polite">${linksPreviewHTML(linksPick(v, a.q || "", a.sel))}</div>`;
 }
 function cabLinksClashHTML() {
@@ -3769,7 +3780,7 @@ function cabCratesSecHTML(v, count) {
   const title = "Linked Crates";
   const editing = secOn("crates") && !!st.cab && !st.cabEdit;
   const btn = cabSecBtnHTML("crates", title, editing);
-  if (!editing) return cabSec("crates", title, cabCratesReadRowsHTML(v, ' title="Double-click to edit"'), btn, "rv-col", cabSecNoteHTML("crates"), n);
+  if (!editing) return cabSec("crates", title, cabCratesReadRowsHTML(v, ' data-tip="Double-click to edit"'), btn, "rv-col", cabSecNoteHTML("crates"), n);
   const body = cabCratesEditRowsHTML(v) + `<div class="cab-srows-add">${cabLinksAddHTML(v)}</div>`;
   return cabSec("crates", title, body, btn, "cab-srows cab-links-edit", cabLinksClashHTML() + cabSecNoteHTML("crates"), n, " is-editing");
 }
@@ -4186,7 +4197,7 @@ function cabNotesReadRowsHTML(v, hint) {
     nts += `<div class="rv-note h-${h}"${ro ? "" : ` data-ed="note" data-i="${i}" data-nid="${esc(noteId(x))}"${hint}`} role="listitem">${cabMark(h)}`
       + `<div class="rv-nk">${houseName(h) ? `<span class="rv-nh">${houseName(h)}</span> · ` : ""}${esc(noteKicker(x, ids))}</div>`
       + `<div class="rv-nt">${esc(x.title || "note")}</div>`
-      + (x.body ? `<div class="rv-nb">${esc(x.body)}</div>` : "") + `</div>`;
+      + (x.body ? `<div class="rv-nb">${typeof luxNoteBody === "function" ? luxNoteBody(x.body) : esc(x.body)}</div>` : "") + `</div>`;
   });
   return nts;
 }
@@ -4199,13 +4210,13 @@ function cabNotesEditRowsHTML(v) {
     const h = x.house || "none";
     const id = noteId(x);
     if (noteIsLegacy(x) || !id) {
-      nts += `<div class="rv-note is-ro h-${h}" title="an old note; it stays read-only">${cabMark(h)}<div class="rv-nk">${houseName(h) ? `<span class="rv-nh">${houseName(h)}</span> · ` : ""}${esc(noteKicker(x, ids))}</div>`
+      nts += `<div class="rv-note is-ro h-${h}" data-tip="an old note; it stays read-only">${cabMark(h)}<div class="rv-nk">${houseName(h) ? `<span class="rv-nh">${houseName(h)}</span> · ` : ""}${esc(noteKicker(x, ids))}</div>`
         + `<div class="rv-nt">${esc(x.title || "note")}</div>` + (x.body ? `<div class="rv-nb">${esc(x.body)}</div>` : "") + `</div>`;
       return;
     }
     const at = `data-nid="${esc(id)}"`;
     nts += `<div class="rv-note cab-nrow h-${h}" ${at}>${cabMark(h)}<div class="rv-nk">${houseName(h) ? `<span class="rv-nh">${houseName(h)}</span> · ` : ""}${esc(noteKicker(x, ids))}</div>`
-      + `<button type="button" class="ico-btn cab-sx cab-nx" data-nx="1" ${at} title="Remove" aria-label="Remove note ${esc(x.title || "untitled")}">${ico("x")}</button>`
+      + `<button type="button" class="ico-btn cab-sx cab-nx" data-nx="1" ${at} data-tip="Remove" aria-label="Remove note ${esc(x.title || "untitled")}">${ico("x")}</button>`
       + `<input class="cab-nin is-title" data-nf="title" ${at} type="text" value="${esc(x.title || "")}" placeholder="title" aria-label="Note title" autocomplete="off">`
       + `<textarea class="cab-nin is-body" data-nf="body" ${at} rows="3" placeholder="note" aria-label="Note text">${esc(x.body || "")}</textarea></div>`;
   });
@@ -4218,7 +4229,7 @@ function cabNotesAddHTML(v) {
   const opts = ["io", "cu", "ab", "dx", "tps"].map((x) => `<option value="${x}"${x === h ? " selected" : ""}>${x.toUpperCase()}</option>`).join("");
   return `<form class="cab-addrow cab-nadd rv-note h-${h}" data-add="secnote" autocomplete="off">${cabMark(h)}`
     + `<select class="cab-pill" id="secaddnhouse" aria-label="Cabinet">${opts}</select>`
-    + `<button type="submit" class="ico-btn cab-sx is-add" title="Add note" aria-label="Add note">${ico("plus")}</button>`
+    + `<button type="submit" class="ico-btn cab-sx is-add" data-tip="Add note" aria-label="Add note">${ico("plus")}</button>`
     + `<input class="cab-nin is-title" id="secaddntitle" type="text" placeholder="title" value="${esc(a.title || "")}" aria-label="New note title" autocomplete="off">`
     + `<textarea class="cab-nin is-body" id="secaddnbody" rows="3" placeholder="note · Ctrl+Enter saves" aria-label="New note text">${esc(a.body || "")}</textarea></form>`;
 }
@@ -4240,7 +4251,7 @@ function cabNotesSecHTML(v, count) {
   const can = notesChips();
   const editing = can && secOn("notes") && !!st.cab && !st.cabEdit;
   const btn = can ? cabSecBtnHTML("notes", title, editing) : "";
-  if (!editing) return cabSec("notes", title, cabNotesReadRowsHTML(v, ' title="Double-click to edit"'), btn, "rv-notes", cabSecNoteHTML("notes"), n);
+  if (!editing) return cabSec("notes", title, cabNotesReadRowsHTML(v, ' data-tip="Double-click to edit"'), btn, "rv-notes", cabSecNoteHTML("notes"), n);
   const tail = `<div class="cab-srows-add cab-notes-add">${cabNotesAddHTML(v)}</div>` + cabNotesClashHTML() + cabSecNoteHTML("notes");
   return cabSec("notes", title, cabNotesEditRowsHTML(v), btn, "rv-notes cab-notes-edit", tail, n, " is-editing");
 }
@@ -4613,7 +4624,7 @@ function cabStampsEditRowsHTML(v) {
   return houseBits(v).tps.map((t) => {
     const id = String(t.id || "");
     if (stampIsCreated(t) || !id) {
-      return `<div class="cab-srow cab-strow is-ro h-tps" title="The created stamp is kept as it is">${cabMark("tps")}`
+      return `<div class="cab-srow cab-strow is-ro h-tps" data-tip="The created stamp is kept as it is">${cabMark("tps")}`
         + `<span class="cab-srow-k">${esc(t.title || "stamp")}</span><span class="cab-srow-v">${esc(stampWhenText(t))}</span>`
         + `<span class="cab-slock" role="img" aria-label="protected">${ico("lock")}</span></div>`;
     }
@@ -4622,7 +4633,7 @@ function cabStampsEditRowsHTML(v) {
       + `<input class="cab-gin" data-tsf="title" ${at} type="text" value="${esc(t.title || "")}" aria-label="Stamp title" autocomplete="off">`
       + `<input class="cab-gin is-when" data-tsf="at" ${at} type="datetime-local" value="${esc(stampLocal(t.at))}" aria-label="When">`
       + `<select class="cab-pill" data-tsf="grain" ${at} aria-label="Grain">${stampGrainOptions(t.grain || "day")}</select>`
-      + `<button type="button" class="ico-btn cab-sx" data-stx="1" ${at} title="Remove" aria-label="Remove stamp ${esc(t.title || "stamp")}">${ico("x")}</button></div>`;
+      + `<button type="button" class="ico-btn cab-sx" data-stx="1" ${at} data-tip="Remove" aria-label="Remove stamp ${esc(t.title || "stamp")}">${ico("x")}</button></div>`;
   }).join("");
 }
 function cabStampsAddHTML() {
@@ -4633,7 +4644,7 @@ function cabStampsAddHTML() {
     + `<input class="cab-gin" id="secaddstitle" type="text" placeholder="stamp" value="${esc(a.title || "")}" aria-label="New stamp title" autocomplete="off">`
     + `<input class="cab-gin is-when" id="secaddswhen" type="datetime-local" value="${esc(whenVal)}" aria-label="When">`
     + `<select class="cab-pill" id="secaddsgrain" aria-label="Grain">${stampGrainOptions(a.grain || "day")}</select>`
-    + `<button type="submit" class="ico-btn cab-sx is-add" title="Add stamp" aria-label="Add stamp">${ico("plus")}</button></form>`;
+    + `<button type="submit" class="ico-btn cab-sx is-add" data-tip="Add stamp" aria-label="Add stamp">${ico("plus")}</button></form>`;
 }
 function cabStampsClashHTML() {
   const c = st.secClash && st.secClash.stamps;
@@ -4652,7 +4663,7 @@ function cabStampsSecHTML(v, count) {
   const title = "Stamps";
   const editing = secOn("stamps") && !!st.cab && !st.cabEdit;
   const btn = cabSecBtnHTML("stamps", title, editing);
-  if (!editing) return cabSec("stamps", title, cabStampsReadRowsHTML(v, ' title="Double-click to edit"'), btn, "rv-row rv-stamps", cabSecNoteHTML("stamps"), n);
+  if (!editing) return cabSec("stamps", title, cabStampsReadRowsHTML(v, ' data-tip="Double-click to edit"'), btn, "rv-row rv-stamps", cabSecNoteHTML("stamps"), n);
   const tail = `<div class="cab-srows-add">${cabStampsAddHTML()}</div>` + cabStampsClashHTML() + cabSecNoteHTML("stamps");
   return cabSec("stamps", title, cabStampsEditRowsHTML(v), btn, "cab-srows cab-stamps-edit", tail, n, " is-editing");
 }
@@ -4896,10 +4907,10 @@ async function cabCancel() {
   } else if (had) had.undo = null;
   drawCard();
 }
-function cabLeaveOk() {
-  if (mdDirty() && !confirm(`Your edits to ${st.md.name} are not saved yet. Drop them?`)) return false;
+async function cabLeaveOk() {
+  if (mdDirty() && !(await dbxConfirm(`Your edits to ${st.md.name} are not saved yet. Drop them?`))) return false;
   if (!(st.cabEdit && st.cab && st.cab.dirty)) return true;
-  return confirm("Your cabinet edits on this card are not saved yet. Drop them?");
+  return dbxConfirm("Your cabinet edits on this card are not saved yet. Drop them?");
 }
 function bindCabSwap(root) {
   if (!root) return;
@@ -4922,7 +4933,7 @@ function bindCabSwap(root) {
 }
 
 function bindXlPick(root) {
-  root.querySelectorAll("[data-xlpick]").forEach((b) => { b.onclick = (e) => { e.stopPropagation(); openXlPick(b); }; });
+  root.querySelectorAll("[data-xlpick]").forEach((b) => { b.onclick = (e) => { e.stopPropagation(); if ($("xlpick")) closeXlPick(); else openXlPick(b); }; });
 }
 function bindCabRead() {
   const root = document.querySelector(".pc .cab-body");
@@ -4934,6 +4945,7 @@ function bindCabRead() {
   if (st.cab) bindCabinet();
   root.querySelectorAll("[data-ed]").forEach((el) => {
     el.ondblclick = (e) => {
+      if (e.target.closest && e.target.closest("a, [data-lux]")) return;
       e.preventDefault();
       const sel = window.getSelection && window.getSelection();
       if (sel && sel.removeAllRanges) sel.removeAllRanges();
@@ -5087,10 +5099,15 @@ async function reloadCardAndReapply() {
 }
 
 function drawCard(err) {
+  if (typeof luxBeforeCard === "function") luxBeforeCard();
+  drawCardBase(err);
+  if (typeof luxAfterCard === "function") luxAfterCard();
+}
+function drawCardBase(err) {
   const s = $("card");
   const crumbs = [...st.path, st.pick && (st.card && st.card.header ? st.card.header.title || st.pick : st.pick)].filter(Boolean);
   $("crumbs").innerHTML = (deckOf() ? esc(deckOf().name) + (crumbs.length ? " / " : "") : "") + crumbs.map((x, i, a) => i === a.length - 1 ? `<b>${esc(x)}</b>` : esc(x)).join(" / ");
-  if (!st.pick) { s.innerHTML = '<div class="empty">Pick a card from the lit column.</div>'; return; }
+  if (!st.pick) { s.innerHTML = '<div class="empty">Pick a card from the lit column.</div>'; s.onkeydown = null; return; }
   if (isMdName(st.pick)) return drawMd(err);
   if (!/\.rosedoc$/i.test(st.pick)) {
     s.innerHTML = `<div class="pc"><div class="top"><h2>${esc(st.pick)}</h2></div><div class="body" style="color:var(--dbx-mute)">${/\.dxe$/i.test(st.pick) ? "A .dxe envelope. Read-only here; open it in File Cabinet." : "Not a rosedoc. Open it in File Cabinet."}</div></div>`;
@@ -5105,7 +5122,7 @@ function drawCard(err) {
     const tpl = tplOf(c);  /* DBX_TPL */
     const shownTitle = (st.pending && st.pending.title != null) ? st.pending.title : t;
     const shownBody = (st.pending && st.pending.body != null) ? st.pending.body : c.body;
-    s.innerHTML = `<div class="pc write"><div class="top"><div class="top-meta">${crateTag ? `<span class="tag">${esc(crateTag)}</span>` : ""}<span class="top-actions"><span class="savestate ok" id="savestate">Saved</span><button type="button" class="more" id="cardmenu" aria-label="Card menu" title="Card menu">⋯</button><button type="button" id="cx">Cancel</button><button type="button" class="go" id="cs">Save</button></span></div><input id="etitle" value="${esc(shownTitle)}" aria-label="Card title"${tpl ? " hidden" : ""}></div>
+    s.innerHTML = `<div class="pc write"><div class="top"><div class="top-meta">${crateTag ? `<span class="tag">${esc(crateTag)}</span>` : ""}<span class="top-actions"><span class="savestate ok" id="savestate">Saved</span><button type="button" class="more rw-overflow-btn" id="cardmenu" aria-label="Card menu" aria-haspopup="menu" aria-expanded="false" data-tip="More">${ico("more")}</button><button type="button" id="cx">Cancel</button><button type="button" class="go rw-btn-primary" id="cs" data-tip="Save (Ctrl+S)">${ico("check")}Save</button></span></div><input id="etitle" value="${esc(shownTitle)}" aria-label="Card title"${tpl ? " hidden" : ""}></div>
       ${tpl ? tplEditHTML(c, tpl, shownBody, err) : `<textarea id="ebody" aria-label="Card text">${esc(shownBody)}</textarea>
       <p class="err" id="cerr">${esc(err || "")}</p>`}</div>`;
     const sync = () => {
@@ -5137,6 +5154,7 @@ function drawCard(err) {
       }
       await loadXidx(true);
       await loadCols(); drawCols(); drawCard();
+      if (typeof dbxToast === "function") dbxToast("Card saved");
     };
     s.onkeydown = (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key && (e.key.toLowerCase() === "s" || e.key === "Enter")) { e.preventDefault(); const b = $("cs"); if (b) b.click(); }
@@ -5148,13 +5166,13 @@ function drawCard(err) {
     if (st.staleSave || (st.cardClash && st.cardClash.length) || (c.page_stashes && c.page_stashes.length)) paintCardStale();
     return;
   }
-  s.innerHTML = `<div class="pc"><div class="top"><div class="top-meta">${crateTag ? `<span class="tag">${esc(crateTag)}</span>` : ""}<span class="top-actions"><span class="savestate ok">Saved</span><button type="button" class="more" id="cardmenu" aria-label="Card menu" title="Card menu">⋯</button><button type="button" class="go" id="ce" title="Edit (Ctrl+E)">Edit</button></span></div><h2>${esc(t)}</h2></div>
+  s.innerHTML = `<div class="pc"><div class="top"><div class="top-meta">${crateTag ? `<span class="tag">${esc(crateTag)}</span>` : ""}<span class="top-actions"><span class="savestate ok">Saved</span><button type="button" class="more rw-overflow-btn" id="cardmenu" aria-label="Card menu" aria-haspopup="menu" aria-expanded="false" data-tip="More">${ico("more")}</button>${typeof luxCardActs === "function" ? luxCardActs() : ""}<button type="button" class="go rw-btn-primary" id="ce" data-tip="Edit (Ctrl+E)">${ico("pencil")}Edit</button></span></div><h2>${esc(t)}</h2></div>
     ${tplFace(c) || mainCard(c.body)}
     <div class="cab${st.cabOpen ? " open" : ""}${st.cabEdit && st.cab ? " editing" : ""}"><div class="cab-head"><button type="button" class="cab-line" id="cabtog"><span class="chev">${st.cabOpen ? "▾" : "▸"}</span><span id="cabline">${esc(cabLine(cr))}</span></button>
     ${st.cabEdit && st.cab ? '<span class="cab-badge">EDITING</span>' : ""}<span class="savestate ${st.cab && st.cab.dirty ? "dirty" : "ok"}" id="cabsave">${st.cab && st.cab.dirty ? "Unsaved" : "Saved"}</span>
     ${st.cabEdit && st.cab
-      ? '<button type="button" id="cabcancel" title="Drop these edits">Cancel</button><button type="button" class="go" id="cabdone" title="Save and go back to the chips (Ctrl+Shift+E)">Done</button>'
-      : `<button type="button" class="go" id="cabsavebtn"${st.cab && st.cab.dirty ? "" : " hidden"}>Save</button>${st.cab ? '<button type="button" class="cab-editbtn is-quiet" id="cabeditbtn" title="Edit every section at once (Ctrl+Shift+E). Each section also edits in place with its pencil." aria-label="Edit all sections at once"><span class="cab-editbtn-t">Edit all</span></button>' : ""}`}</div>
+      ? '<button type="button" id="cabcancel" data-tip="Drop these edits">Cancel</button><button type="button" class="go" id="cabdone" data-tip="Save and go back to the chips (Ctrl+Shift+E)">Done</button>'
+      : `<button type="button" class="go" id="cabsavebtn"${st.cab && st.cab.dirty ? "" : " hidden"}>Save</button>${st.cab ? '<button type="button" class="cab-editbtn is-quiet" id="cabeditbtn" data-tip="Edit every section at once (Ctrl+Shift+E). Each section also edits in place with its pencil." aria-label="Edit all sections at once"><span class="cab-editbtn-t">Edit all</span></button>' : ""}`}</div>
     <div class="cab-body"${st.cabOpen ? "" : " hidden"}>${st.cabOpen ? cabinetBody(cr) : ""}</div></div></div>`;
   s.onkeydown = null;
   bindCardMenuBtn();
@@ -5209,12 +5227,17 @@ async function loadMd() {
   if (j.ok) { try { await loadXidx(); } catch (e) { /* chips and picture captions just stay plain */ } }
 }
 function drawMd(err) {
+  if (typeof luxBeforeCard === "function") luxBeforeCard();
+  drawMdBase(err);
+  if (typeof luxAfterCard === "function") luxAfterCard();
+}
+function drawMdBase(err) {
   const s = $("card"), m = st.md;
   if (!m || m.error) { s.innerHTML = `<div class="empty">${esc(m ? m.error : "…")}</div>`; return; }
   const shape = `${m.eol}${m.bom ? " · BOM" : ""}`;
   if (st.mdEdit) {
     const shown = st.mdPending != null ? st.mdPending : m.body;
-    s.innerHTML = `<div class="pc write mdpc"><div class="top"><h2>${esc(m.name)}</h2><span class="md-kind" title="Line endings kept as they are">MARKDOWN · ${esc(shape)}</span><span class="savestate ok" id="savestate">Saved</span><button type="button" id="mx">Cancel</button><button type="button" class="go" id="ms">Save</button></div>
+    s.innerHTML = `<div class="pc write mdpc"><div class="top"><h2>${esc(m.name)}</h2><span class="md-kind" data-tip="Line endings kept as they are">MARKDOWN · ${esc(shape)}</span><span class="savestate ok" id="savestate">Saved</span><button type="button" id="mx">Cancel</button><button type="button" class="go rw-btn-primary" id="ms">${ico("check")}Save</button></div>
       <textarea id="mbody" aria-label="${esc(m.name)}" spellcheck="true">${esc(shown)}</textarea>
       ${st.mdStale ? `<div class="stale-note" id="mstale"><p>${esc(m.name)} was changed elsewhere since you opened it. Your text is still here.</p><button type="button" id="mtheirs">Load theirs (drop mine)</button><button type="button" class="go" id="mmine">Keep mine (save over theirs)</button></div>` : ""}
       <p class="err" id="merr">${esc(err || "")}</p></div>`;
@@ -5225,8 +5248,8 @@ function drawMd(err) {
       st.mdPending = $("mbody").value;
     };
     $("mbody").oninput = sync;
-    $("mx").onclick = () => {
-      if (mdDirty() && !confirm(`Drop your edits to ${m.name}?`)) return;
+    $("mx").onclick = async () => {
+      if (mdDirty() && !(await dbxConfirm(`Drop your edits to ${m.name}?`))) return;
       mdReset(); drawCard(); hereSoon();
     };
     $("ms").onclick = () => saveMd(m.stamp);
@@ -5246,7 +5269,7 @@ function drawMd(err) {
     sync();
     return;
   }
-  s.innerHTML = `<div class="pc mdpc"><div class="top"><h2>${esc(m.name)}</h2><span class="md-kind">MARKDOWN · ${esc(shape)}</span><span class="savestate ok">Saved</span><button type="button" class="go" id="me" title="Edit (Ctrl+E)">Edit</button></div>
+  s.innerHTML = `<div class="pc mdpc"><div class="top"><h2>${esc(m.name)}</h2><span class="md-kind">MARKDOWN · ${esc(shape)}</span><span class="savestate ok">Saved</span><button type="button" class="go rw-btn-primary" id="me" data-tip="Edit (Ctrl+E)">${ico("pencil")}Edit</button></div>
     ${mainCard(m.body)}<p class="err">${esc(err || "")}</p></div>`;
   s.onkeydown = null;
   $("me").onclick = () => { st.mdEdit = true; st.mdPending = null; drawCard(); hereSoon(); };
@@ -5262,6 +5285,7 @@ async function saveMd(stamp) {
   }
   st.md = j; mdReset();
   await loadCols(); drawCols(); drawCard(); hereSoon();
+  if (typeof dbxToast === "function") dbxToast("Saved " + (j.name || "file"));
 }
 document.addEventListener("keydown", (e) => {
   if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || !e.key || e.key.toLowerCase() !== "e") return;
@@ -5284,6 +5308,7 @@ document.addEventListener("keydown", (e) => {
 
 let s0 = 0;
 drag($("split"), (dx, done, start) => {
+  if (typeof luxDragSplit === "function" && luxDragSplit(dx, done, start)) return;
   if (start) s0 = $("cols").getBoundingClientRect().width;
   const w = Math.max(W_FIRST, Math.min(window.innerWidth - CARD_MIN - 5, s0 + dx));
   $("cols").style.width = w + "px"; $("cols").style.maxWidth = "none";
@@ -5296,6 +5321,7 @@ function bindCardMenuBtn() {
   if (!mb || !st.pick) return;
   mb.onclick = (e) => {
     e.stopPropagation();
+    if (st.menu && st.menu.overflow) { closeCardMenu(); return; }
     const title = cardTitleOf(st.card || {}) || st.pick;
     openCardMenu(cabPath(), title, mb);
   };
@@ -5304,6 +5330,7 @@ function closeCardMenu() {
   const m = $("ctx");
   if (m) m.hidden = true;
   st.menu = null;
+  document.querySelectorAll('[aria-haspopup="menu"][aria-expanded="true"]').forEach((n) => n.setAttribute("aria-expanded", "false"));
   document.querySelectorAll(".it.is-ctx").forEach((n) => n.classList.remove("is-ctx"));
 }
 function itemRel(depth, name) { return st.path.slice(0, depth).concat(name).join("/"); }
@@ -5327,7 +5354,7 @@ function placeMenu(at) {
   if (at && at.clientX != null) { x = at.clientX; y = at.clientY; }
   else if (at && at.getBoundingClientRect) {
     const r = at.getBoundingClientRect();
-    x = r.left; y = r.bottom + 2;
+    x = r.right - m.getBoundingClientRect().width; y = r.bottom + 6;
   } else { x = 16; y = 16; }
   const box = m.getBoundingClientRect();
   if (x + box.width > window.innerWidth - 8) x = window.innerWidth - box.width - 8;
@@ -5336,37 +5363,39 @@ function placeMenu(at) {
   m.style.top = Math.max(8, y) + "px";
 }
 function openCardMenu(rel, title, at) {
-  openItemMenu("card", rel, title, at);
+  openItemMenu("card", rel, title, at, true);
+  if (at && at.setAttribute) at.setAttribute("aria-expanded", "true");
 }
 async function onCardMenuAct(act) {
   await onItemMenuAct(act);
 }
-function warnDirty(rel, next) {
+async function warnDirty(rel, next) {
   if (!thisCardDirty(rel)) return true;
-  return confirm("This card has unsaved edits. " + next);
+  return dbxConfirm("This card has unsaved edits. " + next);
 }
 async function deleteCardRel(rel, title) {
   const who = title || rel;
   const msg = "Move \u201c" + who + "\u201d to the trash? The card and its notes will go to _trash and can be put back later.";
-  if (!warnDirty(rel, msg)) return;
+  if (!(await warnDirty(rel, msg))) return;
   if (thisCardDirty(rel)) { /* already confirmed, including the trash wording */ }
-  else if (!confirm(msg)) return;
+  else if (!(await dbxConfirm(msg))) return;
   const j = await api("api/delete-card", { d: st.deck, p: rel });
-  if (!j.ok) { alert(j.error || "could not delete"); return; }
+  if (!j.ok) { dbxAlert(j.error || "could not delete"); return; }
   if (rel === cabPath()) {
     st.pick = null; st.card = null; st.cab = null; st.edit = false; st.pending = null; st.cabOpen = true; st.crate = null;
   }
   await refresh();
+  if (typeof dbxToast === "function") dbxToast("Moved \u201c" + who + "\u201d to _trash");
 }
 function closeMoveSheet() {
   closeModal($("movesheet"));
   st.move = null;
 }
 async function openMoveSheet(rel, title, kind, did, otherDeck) {
-  if (kind !== "bin" && !warnDirty(rel, "Move this card anyway?")) return;
+  if (kind !== "bin" && !(await warnDirty(rel, "Move this card anyway?"))) return;
   const deck = did || st.deck;
   const j = await api("api/bins?" + q({ d: deck }));
-  if (!j.ok) { alert(j.error || "could not list bins"); return; }
+  if (!j.ok) { dbxAlert(j.error || "could not list bins"); return; }
   const parts = rel.split("/").filter(Boolean);
   const name = parts.pop();
   const here = parts.join("/");
@@ -5399,7 +5428,7 @@ function moveBinsInto(bins, here) {
   box.innerHTML = (bins || []).map((b) => {
     const label = b.rel ? b.rel : b.name;
     const on = (b.rel || "") === here ? " on" : "";
-    return `<div class="it here${on}" data-rel="${esc(b.rel || "")}" title="${esc(b.rel || b.name)}"><span>${esc(label)}</span></div>`;
+    return `<div class="it here${on}" data-rel="${esc(b.rel || "")}" data-tip="${esc(b.rel || b.name)}"><span>${esc(label)}</span></div>`;
   }).join("");
   box.onclick = (e) => {
     const it = e.target.closest(".it.here"); if (!it) return;
@@ -5472,8 +5501,8 @@ function histLoad(mid) {
 }
 function histPaint() {
   const b = $("navback"), f = $("navfwd");
-  if (b) b.disabled = !(nv && nv.canBack());
-  if (f) f.disabled = !(nv && nv.canFwd());
+  if (b) { b.disabled = !(nv && nv.canBack()); b.hidden = b.disabled; }
+  if (f) { f.disabled = !(nv && nv.canFwd()); f.hidden = f.disabled; }
 }
 function histCaptureScroll() {
   if (!nv || !nv.current()) return;
@@ -5512,8 +5541,8 @@ async function histGo(dir) {
   if (!nv || nv.isRestoring()) return;
   if (dir < 0 && !nv.canBack()) return;
   if (dir > 0 && !nv.canFwd()) return;
-  if (st.edit && pageDirty() && !confirm("Your page edits are not saved yet. Drop them?")) return;
-  if (!cabLeaveOk()) return;
+  if (st.edit && pageDirty() && !(await dbxConfirm("Your page edits are not saved yet. Drop them?"))) return;
+  if (!(await cabLeaveOk())) return;
   histCaptureScroll();
   nv.setRestoring(true);
   try {
@@ -5547,7 +5576,7 @@ const fw = { rev: -1, pending: null, busy: false, soon: 0 };
 function followOn() { try { return localStorage.getItem(FOLLOW_KEY) !== "off"; } catch (e) { return true; } }
 function followBlocked() {
   if (st.edit || st.cabEdit || st.mdEdit || (st.cab && st.cab.dirty)) return true;
-  if (isModalOpen($("sheet")) || isModalOpen($("movesheet")) || $("xlpick")) return true;
+  if (isModalOpen($("sheet")) || isModalOpen($("movesheet")) || $("xlpick") || document.querySelector("dialog.rw-dialog[open]")) return true;
   const a = document.activeElement, tag = a && a.tagName ? a.tagName.toLowerCase() : "";
   return tag === "input" || tag === "textarea" || tag === "select" || !!(a && a.isContentEditable);
 }
@@ -5568,12 +5597,12 @@ function paintFollow() {
   const b = $("followbtn"), g = $("followgo");
   if (!b || !g) return;
   const on = followOn();
-  b.textContent = on ? "Follow ●" : "Follow ○";
+  if (!b.firstElementChild) b.innerHTML = ico("follow") + "<span>Follow</span><i class=\"lux-dot\" aria-hidden=\"true\"></i>";
   b.setAttribute("aria-pressed", on ? "true" : "false");
-  b.title = on ? "Following agents: DATBOX goes where an agent points it. Click to stop." : "Follow is off. Click to follow agents.";
+  b.setAttribute("data-tip", on ? "Following agents: datBOX goes where an agent points it. Click to stop." : "Follow is off. Click to follow agents.");
   const p = on ? fw.pending : null;
   g.hidden = !p;
-  if (p) { g.textContent = (p.by || "agent") + " → " + (p.title || p.card || p.bin || "deck root"); g.title = "Go where the agent is"; }
+  if (p) { g.textContent = (p.by || "agent") + " → " + (p.title || p.card || p.bin || "deck root"); g.setAttribute("data-tip", "Go where the agent is"); }
 }
 async function goFocus(f) {
   if (!f || !f.deck) return;
@@ -5619,14 +5648,13 @@ $("followbtn").onclick = () => {
 $("followgo").onclick = async () => {
   const p = fw.pending;
   if (!p) return paintFollow();
-  if (st.edit && pageDirty() && !confirm("Your page edits are not saved yet. Drop them?")) return;
-  if (!cabLeaveOk()) return;
+  if (st.edit && pageDirty() && !(await dbxConfirm("Your page edits are not saved yet. Drop them?"))) return;
+  if (!(await cabLeaveOk())) return;
   fw.pending = null; paintFollow();
   await goFocus(p);
 };
 document.addEventListener("visibilitychange", () => { if (!document.hidden) followTick(); });
 setInterval(followTick, FOLLOW_MS);
-paintFollow();
 /* DBX_MINDSET 20261120: when seated on the Surface, restore this mindset's last deck/bin/card.
    Standalone (no mindset id) keeps the old boot: last deck from localStorage, bin at the root. */
 let mindsetApplied = false;
@@ -5808,8 +5836,8 @@ function openItemMenuFromEl(depth, it, at) {
   it.classList.add("is-ctx");
   openItemMenu(kind, rel, it.dataset.t || it.dataset.n, at);
 }
-async function openItemMenu(kind, rel, title, at) {
-  st.menu = { kind: kind, rel: rel || "", title: title || rel || "" };
+async function openItemMenu(kind, rel, title, at, overflow) {
+  st.menu = { kind: kind, rel: rel || "", title: title || rel || "", overflow: !!overflow };
   const m = $("ctx");
   if (!m) return;
   const where = $("ctxwhere");
@@ -5826,7 +5854,8 @@ async function openItemMenu(kind, rel, title, at) {
   if (isBin) { btns.push(["rename", "Rename folder\u2026"]); btns.push(["title", "Set title\u2026"]); btns.push(["move", "Move to\u2026"]); }
   if (isCard) { btns.push(["title", "Set title\u2026"]); btns.push(["move", "Move to bin\u2026"]); btns.push(["movedeck", "Move to another deck\u2026"]); }
   if (isBin || isCard) { btns.push(["reveal", "Reveal in File Cabinet", true]); btns.push(["delete", isBin ? "Move bin to trash\u2026" : "Move to trash\u2026"]); }
-  m.querySelectorAll("button").forEach((b) => b.remove());
+  if (typeof luxMenuRows === "function") luxMenuRows(btns, kind, rel, !!overflow);
+  m.querySelectorAll("button, .rw-menu-sep").forEach((b) => b.remove());
   btns.forEach((row) => {
     appendMenuBtn(m, row[0], row[1], row[2]);
   });
@@ -5836,7 +5865,7 @@ async function openItemMenu(kind, rel, title, at) {
     const btn = m.querySelector("[data-act=reveal]");
     if (btn && link && link.ok && link.linked) {
       btn.hidden = false;
-      btn.title = "Open in " + (link.name || "File Cabinet");
+      btn.setAttribute("data-tip", "Open in " + (link.name || "File Cabinet"));
       st.menu.link = link;
       placeMenu(at);
     }
@@ -5876,12 +5905,13 @@ async function onItemMenuAct(act) {
   closeCardMenu();
   if (!tgt) return;
   const kind = tgt.kind, rel = tgt.rel, title = tgt.title;
+  if (typeof luxMenuAct === "function" && await luxMenuAct(act, kind, rel, title)) return;
   if (act === "new-folder") {
     const parent = (kind === "bin" || kind === "col") ? rel : rel;
     const name = await askName({ title: "New folder", where: parent || "(deck root)", label: "Folder name", hint: "This becomes the folder name on disk.", ok: "Create" });
     if (!name) return;
     const j = await api("api/new-bin", { d: st.deck, p: parent || "", name: name });
-    if (!j.ok) { alert(j.error || "could not make that folder"); return; }
+    if (!j.ok) { dbxAlert(j.error || "could not make that folder"); return; }
     await refresh();
     return;
   }
@@ -5890,7 +5920,7 @@ async function onItemMenuAct(act) {
     const parent = (kind === "bin" || kind === "col" || kind === "blank") ? (rel || "") : "";
     const parts = String(parent).split("/").filter(Boolean);
     if (kind === "bin") {
-      if (!cabLeaveOk()) return;
+      if (!(await cabLeaveOk())) return;
       st.path = parts;
       st.pick = null;
       st.card = null;
@@ -5907,28 +5937,28 @@ async function onItemMenuAct(act) {
     const name = await askName({ title: "Rename folder", where: rel, value: cur, label: "Folder name", hint: "The display title stays unless you change it separately. Old paths keep working.", ok: "Rename" });
     if (!name || name === cur) return;
     const j = await api("api/rename-bin", { d: st.deck, p: rel, name: name });
-    if (!j.ok) { alert(j.error || "could not rename"); return; }
+    if (!j.ok) { dbxAlert(j.error || "could not rename"); return; }
     rewritePrefix(rel, j.rel);
     await refresh();
     return;
   }
   if (act === "title") {
     if (kind === "card") {
-      if (!warnDirty(rel, "Change the title anyway?")) return;
+      if (!(await warnDirty(rel, "Change the title anyway?"))) return;
       const card = await api("api/card?" + q({ d: st.deck, p: rel }));
-      if (!card.ok) { alert(card.error || "could not read that card"); return; }
+      if (!card.ok) { dbxAlert(card.error || "could not read that card"); return; }
       const now = (card.header && card.header.title) || title || "";
       const next = await askName({ title: "Set title", where: rel, value: now, label: "Card title", hint: "This is the card's title, not the folder name.", ok: "Save" });
       if (next == null) return;
       const j = await api("api/save", { d: st.deck, p: rel, title: next, body: card.body, stamp: card.stamp });
-      if (!j.ok) { alert(j.error || "could not save the title"); return; }
+      if (!j.ok) { dbxAlert(j.error || "could not save the title"); return; }
       await refresh();
       return;
     }
     const next = await askName({ title: "Set title", where: rel, value: title && title !== rel ? title : "", label: "Display title", hint: "Shown in the columns. The folder name on disk stays the same.", ok: "Save" });
     if (next == null) return;
     const j = await api("api/title-bin", { d: st.deck, p: rel, title: next });
-    if (!j.ok) { alert(j.error || "could not set the title"); return; }
+    if (!j.ok) { dbxAlert(j.error || "could not set the title"); return; }
     await refresh();
     return;
   }
@@ -5944,9 +5974,9 @@ async function onItemMenuAct(act) {
   if (act === "delete") {
     if (kind === "card") { await deleteCardRel(rel, title); return; }
     const who = title || rel;
-    if (!confirm("Move \u201c" + who + "\u201d and everything in it to the trash? It will go to _trash and can be put back later. Nothing is deleted for good.")) return;
+    if (!(await dbxConfirm("Move \u201c" + who + "\u201d and everything in it to the trash? It will go to _trash and can be put back later. Nothing is deleted for good."))) return;
     const j = await api("api/delete-bin", { d: st.deck, p: rel });
-    if (!j.ok) { alert(j.error || "could not move that bin to the trash"); return; }
+    if (!j.ok) { dbxAlert(j.error || "could not move that bin to the trash"); return; }
     leaveGone(rel);
     await refresh();
     return;
@@ -5955,7 +5985,7 @@ async function onItemMenuAct(act) {
     const link = tgt.link;
     const de = window.__DESK_EMBED;
     const dk = deckOf();
-    if (!link || !link.linked) { alert("This is not inside a File Cabinet connector."); return; }
+    if (!link || !link.linked) { dbxAlert("This is not inside a File Cabinet connector."); return; }
     const tail = String(link.rel || rel || "").replace(/\//g, "\\");
     const base = (dk && dk.path) ? String(dk.path).replace(/[\\/]+$/, "") : (link.path || "");
     const abs = tail ? (base + "\\" + tail) : base;
@@ -5963,7 +5993,7 @@ async function onItemMenuAct(act) {
       de.post("reveal", { path: abs, connector: link.connector || "" });
       de.post("active", { path: abs });
     } else {
-      alert("This lives in File Cabinet connector \u201c" + (link.name || link.connector || "") + "\u201d.\n" + abs);
+      dbxAlert("This lives in File Cabinet connector \u201c" + (link.name || link.connector || "") + "\u201d.\n" + abs);
     }
   }
 }
@@ -6076,7 +6106,7 @@ async function ensureBins(did) {
 var DBX_ICO = {
   open: '<rect x="4" y="5" width="10" height="14" rx="1.5"/><path d="M12 12h8"/><path d="M17 9l3 3-3 3"/>',
   title: '<rect x="5" y="4" width="14" height="16" rx="1.5"/><path d="M8 8h8"/><path d="M8 12h8"/><path d="M8 16h5"/>',
-  rename: '<path d="M4 16.6V20h3.4L19 8.4 15.6 5 4 16.6z"/><path d="M13.2 7.4l3.4 3.4"/>',
+  rename: '<rect x="2.75" y="6" width="18.5" height="12" rx="2.5"/><path d="M12 8.5v7"/><path d="M10.4 8.5h3.2M10.4 15.5h3.2"/><path d="M5.75 12h3M15.25 12h3"/>',
   move: '<path d="M4 9h5l2 2h9v9H4V9z"/><path d="M9 16h8"/><path d="M14 13l3 3-3 3"/>',
   up: '<path d="M12 19V6"/><path d="M6 12l6-6 6 6"/>',
   down: '<path d="M12 5v13"/><path d="M6 12l6 6 6-6"/>',
@@ -6098,36 +6128,61 @@ var DBX_ICO = {
   crateId: '<rect x="5" y="6" width="14" height="12" rx="2"/><path d="M8 10h8"/><path d="M8 14h5"/>',
   lock: '<rect x="6" y="11" width="12" height="10" rx="1.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
   x: '<path d="M7 7l10 10M17 7L7 17"/>',
-  pencil: '<path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/>',
-  check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>'
+  pencil: '<path d="M16.2 4.3a2.05 2.05 0 0 1 2.9 2.9L8.4 17.9l-3.9 1 1-3.9Z"/><path d="m14.3 6.2 3.5 3.5"/>',
+  check: '<path d="m4.75 12.5 4.75 4.75L19.25 7"/>',
+  pop: '<path d="M12.5 4.5H6.5A2 2 0 0 0 4.5 6.5v11A2 2 0 0 0 6.5 19.5h11a2 2 0 0 0 2-2v-6"/><path d="M10.5 13.5 19.5 4.5"/><path d="M14.75 4.5h4.75v4.75"/>',
+  copyPath: '<rect x="8.5" y="3.5" width="12" height="12" rx="2"/><path d="M15.5 18.5a2 2 0 0 1-2 2h-8a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2"/><path d="m12.6 11.4 3.8-3.8"/>',
+  cabinet: '<rect x="4.5" y="3.5" width="15" height="17" rx="2"/><path d="M4.5 12h15"/><path d="M10 7.75h4M10 16.25h4"/>',
+  more: '<circle cx="5.5" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="18.5" cy="12" r="1.6" fill="currentColor" stroke="none"/>',
+  rose: '<path d="M12 12C10.07 10.97 8.96 9.38 8.96 7.84C8.96 6.3 10.32 5.05 12 5.05C13.68 5.05 15.04 6.3 15.04 7.84C15.04 9.38 13.93 10.97 12 12Z"/><path d="M12 12C13.03 10.07 14.62 8.96 16.16 8.96C17.7 8.96 18.95 10.32 18.95 12C18.95 13.68 17.7 15.04 16.16 15.04C14.62 15.04 13.03 13.93 12 12Z"/><path d="M12 12C13.93 13.03 15.04 14.62 15.04 16.16C15.04 17.7 13.68 18.95 12 18.95C10.32 18.95 8.96 17.7 8.96 16.16C8.96 14.62 10.07 13.03 12 12Z"/><path d="M12 12C10.97 13.93 9.38 15.04 7.84 15.04C6.3 15.04 5.05 13.68 5.05 12C5.05 10.32 6.3 8.96 7.84 8.96C9.38 8.96 10.97 10.07 12 12Z"/>',
+  folder: '<path d="M3.5 7.5A2 2 0 0 1 5.5 5.5h3.6l2 2.2h7.4a2 2 0 0 1 2 2v7.8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2Z"/>',
+  folderOpen: '<path d="M3.5 17.5v-10a2 2 0 0 1 2-2h3.6l2 2.2h6.4a2 2 0 0 1 2 2v1.3"/><path d="M3.5 17.5 6 11.8a1.5 1.5 0 0 1 1.4-1h12.3a1 1 0 0 1 .9 1.4l-2.3 5.8a1.5 1.5 0 0 1-1.4 1H5a1.5 1.5 0 0 1-1.5-1.5Z"/>',
+  cardIc: '<rect x="5" y="3.5" width="14" height="17" rx="2.5"/><path d="M8.5 8.5h7M8.5 12h7M8.5 15.5h4"/>',
+  file: '<path d="M6.5 3.5h7l4.5 4.5v10.5a2 2 0 0 1-2 2H6.5a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2Z"/><path d="M13.5 3.5V8H18"/>',
+  deck: '<rect x="4" y="8" width="13" height="12" rx="2"/><path d="M7.5 4.5H18a2 2 0 0 1 2 2V16"/>',
+  search: '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/>',
+  rail: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M9.5 4.5v15"/>',
+  back: '<path d="M19 12H5"/><path d="m11 6-6 6 6 6"/>',
+  fwd: '<path d="M5 12h14"/><path d="m13 6 6 6-6 6"/>',
+  follow: '<circle cx="12" cy="12" r="3"/><path d="M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8"/>',
+  tpl: '<rect x="4" y="4" width="16" height="16" rx="2.5"/><path d="M4 9.5h16M9.5 9.5V20"/>',
+  cols: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M9.2 4.5v15M14.8 4.5v15"/>',
+  loose: '<circle cx="6" cy="7" r="2.5"/><circle cx="18" cy="17" r="2.5"/><path d="M8.5 7H13a3 3 0 0 1 3 3v1"/><path d="M15.5 17H11a3 3 0 0 1-3-3v-1"/>',
+  keys: '<rect x="3" y="6" width="18" height="12" rx="2.5"/><path d="M7 10h.01M11 10h.01M15 10h.01M8 14h8"/>',
+  clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  note: '<path d="M5 4.5h14a1 1 0 0 1 1 1v9l-5 5H5a1 1 0 0 1-1-1v-13a1 1 0 0 1 1-1Z"/><path d="M15 19.5v-5h5"/>',
+  wiki: '<path d="M4 5.5A2 2 0 0 1 6 3.5h13v15H6a2 2 0 0 0-2 2Z"/><path d="M4 20.5h15"/><path d="M8.5 8h6M8.5 11.5h4"/>',
+  backlink: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>'
 };
 var DBX_ICO_ACT = {
   "go": "open", "open-deck": "open",
-  "title": "title", "title-deck": "title",
-  "rename": "rename", "rename-deck": "rename",
-  "move": "move", "movedeck": "move",
+  "title": "rename", "title-deck": "rename",
+  "rename": "pencil", "rename-deck": "pencil",
+  "move": "move", "movedeck": "deck",
   "up": "up", "up-deck": "up",
   "down": "down", "down-deck": "down",
   "hide-deck": "hide", "unhide-deck": "unhide",
   "trash": "trash", "trash-deck": "trash", "delete": "trash", "delete-deck": "trash",
   "reveal": "reveal", "reveal-deck": "reveal",
-  "new-folder": "folderPlus", "new-card": "cardPlus", "new-tpl": "cardPlus", "new-deck": "deckPlus"
+  "new-folder": "folderPlus", "new-card": "cardPlus", "new-tpl": "tpl", "new-deck": "deckPlus",
+  "open-card": "open", "edit-card": "pencil", "copy-path": "copyPath", "copy-crate": "crateId", "pop-card": "pop", "toggle-cab": "cabinet", "add-link": "link", "new-window": "pop", "keys": "keys", "columns": "cols", "loose": "loose", "new-deck-here": "deckPlus"
 };
 function ico(name) {
   const inner = DBX_ICO[name];
   if (!inner) return "";
-  return '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + inner + "</svg>";
+  return '<svg class="ico rw-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' + inner + "</svg>";
 }
 function icoName(act) { return DBX_ICO_ACT[act] || act; }
 function icoBtn(act, label, opts) {
   opts = opts || {};
   const cls = "ico-btn" + (opts.danger ? " is-danger" : "");
-  const bits = ['type="button"', 'class="' + cls + '"', 'data-bact="' + esc(act) + '"', 'title="' + esc(label) + '"', 'aria-label="' + esc(label) + '"'];
+  const bits = ['type="button"', 'class="' + cls + '"', 'data-bact="' + esc(act) + '"', 'data-tip="' + esc(label) + '"', 'aria-label="' + esc(label) + '"'];
   if (opts.rel != null) bits.push('data-rel="' + esc(opts.rel) + '"');
   if (opts.did) bits.push('data-did="' + esc(opts.did) + '"');
   return "<button " + bits.join(" ") + ">" + ico(icoName(act)) + "</button>";
 }
 function appendMenuBtn(m, act, label, hidden) {
+  if (act === "-") { const d = document.createElement("div"); d.className = "rw-menu-sep"; d.setAttribute("role", "separator"); m.appendChild(d); return d; }
   const b = document.createElement("button");
   b.type = "button";
   b.setAttribute("role", "menuitem");
@@ -6138,6 +6193,8 @@ function appendMenuBtn(m, act, label, hidden) {
   span.className = "ctx-lab";
   span.textContent = label;
   b.appendChild(span);
+  const key = typeof luxKeyFor === "function" ? luxKeyFor(act) : "";
+  if (key) { const k = document.createElement("kbd"); k.className = "ctx-key"; k.textContent = key; b.appendChild(k); }
   if (hidden) b.hidden = true;
   m.appendChild(b);
   return b;
@@ -6147,14 +6204,14 @@ function decorateIcoText(id, icon, label) {
   if (!el) return;
   el.classList.add("ico-text");
   el.innerHTML = ico(icon) + "<span>" + esc(label) + "</span>";
-  el.title = label;
+  el.setAttribute("data-tip", label);
   el.setAttribute("aria-label", label);
 }
 
 function twistyHtml(did, rel, hasKids, open) {
   if (!hasKids) return '<span class="twisty-none" aria-hidden="true"></span>';
   const lab = open ? "Collapse" : "Expand";
-  return '<button type="button" class="twisty" data-bact="twisty" data-did="' + esc(did) + '" data-rel="' + esc(rel || "") + '" aria-expanded="' + (open ? "true" : "false") + '" aria-label="' + lab + '" title="' + lab + '">' + ico(open ? "chevDown" : "chevRight") + "</button>";
+  return '<button type="button" class="twisty" data-bact="twisty" data-did="' + esc(did) + '" data-rel="' + esc(rel || "") + '" aria-expanded="' + (open ? "true" : "false") + '" aria-label="' + lab + '" data-tip="' + lab + '">' + ico(open ? "chevDown" : "chevRight") + "</button>";
 }
 function mgrPad(depth) {
   return "--mgr-indent:" + (12 + Math.min(24, depth) * 18) + "px";
@@ -6183,7 +6240,7 @@ function mgrRowHtml(opts) {
   const whisper = opts.whisper ? '<span class="bin-id">' + esc(opts.whisper) + "</span>" : "";
   const meta = (chips || whisper) ? '<div class="bin-meta">' + chips + whisper + "</div>" : "";
   const title = '<div class="bin-title">' + esc(opts.title) + "</div>";
-  const tip = opts.tip ? ' title="' + esc(opts.tip) + '"' : "";
+  const tip = opts.tip ? ' data-tip="' + esc(opts.tip) + '"' : "";
   return '<div class="' + cls.join(" ") + '" data-kind="' + esc(opts.kind) + '" data-did="' + esc(opts.did) + '" data-rel="' + esc(opts.rel || "") + '" data-n="' + esc(opts.name || "") + '" data-title="' + esc(opts.title) + '" style="' + mgrPad(depth) + '"' + tip + ">" + (opts.twisty || "") + '<div class="bin-body">' + title + meta + "</div>" + (opts.acts || "") + "</div>";
 }
 
@@ -6204,7 +6261,9 @@ async function openDeckMenu(id, at) {
     [hidden ? "unhide-deck" : "hide-deck", hidden ? "Unhide" : "Hide"],
     ["delete-deck", "Move deck to trash\u2026"]
   ];
-  m.querySelectorAll("button").forEach((b) => b.remove());
+  if (id === st.deck) btns.shift();
+  btns.splice(btns.length - 1, 0, ["-"]);
+  m.querySelectorAll("button, .rw-menu-sep").forEach((b) => b.remove());
   btns.forEach((row) => {
     appendMenuBtn(m, row[0], row[1], row[2]);
   });
@@ -6213,7 +6272,7 @@ async function openDeckMenu(id, at) {
   const btn = m.querySelector("[data-act=reveal-deck]");
   if (btn && link && link.ok && link.linked) {
     btn.hidden = false;
-    btn.title = "Open in " + (link.name || "File Cabinet");
+    btn.setAttribute("data-tip", "Open in " + (link.name || "File Cabinet"));
     st.menu.link = link;
     placeMenu(at);
   }
@@ -6225,7 +6284,7 @@ async function onDeckMenuAct(act, id) {
   $("binerr") && ($("binerr").textContent = "");
   const d = (st.decks || []).find((x) => x.id === id) || (st.mgr && (st.mgr.decks || []).find((x) => x.id === id));
   if (act === "open-deck") {
-    if (!cabLeaveOk()) return;
+    if (!(await cabLeaveOk())) return;
     histCaptureScroll();
     st.deck = id; localStorage.setItem(wk("dbx.deck"), st.deck);
     st.path = []; st.pick = null; st.card = null; st.edit = false; st.cabOpen = true; mdReset();
@@ -6237,7 +6296,7 @@ async function onDeckMenuAct(act, id) {
     const next = await askName({ title: "Set deck title", where: d ? (d.path || id) : id, value: d ? (d.title || d.name || "") : "", label: "Display title", hint: "The folder on disk and the deck id stay the same.", ok: "Save" });
     if (next == null) return;
     const j = await api("api/title-deck", { d: id, title: next });
-    if (!j.ok) { if ($("binerr")) $("binerr").textContent = j.error || "could not set the title"; else alert(j.error || "could not set the title"); return; }
+    if (!j.ok) { if ($("binerr")) $("binerr").textContent = j.error || "could not set the title"; else dbxAlert(j.error || "could not set the title"); return; }
     await loadDecks(); drawMenu(); if ($("binsheet") && !$("binsheet").hidden) await drawMgr(); await refresh();
     return;
   }
@@ -6249,7 +6308,7 @@ async function onDeckMenuAct(act, id) {
     if (!j.ok) {
       const msg = j.error || "could not rename";
       if ($("binerr") && $("binsheet") && !$("binsheet").hidden) $("binerr").textContent = msg;
-      else alert(msg + (j.title_only ? " The folder was left in place." : ""));
+      else dbxAlert(msg + (j.title_only ? " The folder was left in place." : ""));
       return;
     }
     await loadDecks(); drawMenu(); if ($("binsheet") && !$("binsheet").hidden) await drawMgr(); await refresh();
@@ -6257,17 +6316,17 @@ async function onDeckMenuAct(act, id) {
   }
   if (act === "hide-deck" || act === "unhide-deck") {
     const hide = act === "hide-deck";
-    if (hide && !confirm("Hide \u201c" + deckLabel(d || { name: id }) + "\u201d from the deck switcher? It stays on disk. You can unhide it from the deck manager.")) return;
+    if (hide && !(await dbxConfirm("Hide \u201c" + deckLabel(d || { name: id }) + "\u201d from the deck switcher? It stays on disk. You can unhide it from the deck manager."))) return;
     const j = await api("api/hide-deck", { d: id, hidden: hide });
-    if (!j.ok) { if ($("binerr")) $("binerr").textContent = j.error || "could not hide that deck"; else alert(j.error || "could not hide that deck"); return; }
+    if (!j.ok) { if ($("binerr")) $("binerr").textContent = j.error || "could not hide that deck"; else dbxAlert(j.error || "could not hide that deck"); return; }
     await loadDecks(); drawMenu(); if ($("binsheet") && !$("binsheet").hidden) await drawMgr();
     return;
   }
   if (act === "delete-deck") {
     const who = deckLabel(d || { name: id });
-    if (!confirm("Move the deck \u201c" + who + "\u201d and everything in it to the trash? It can be put back later. Nothing is deleted for good.")) return;
+    if (!(await dbxConfirm("Move the deck \u201c" + who + "\u201d and everything in it to the trash? It can be put back later. Nothing is deleted for good."))) return;
     const j = await api("api/delete-deck", { d: id });
-    if (!j.ok) { if ($("binerr")) $("binerr").textContent = j.error || "could not move that deck to the trash"; else alert(j.error || "could not move that deck to the trash"); return; }
+    if (!j.ok) { if ($("binerr")) $("binerr").textContent = j.error || "could not move that deck to the trash"; else dbxAlert(j.error || "could not move that deck to the trash"); return; }
     if (st.deck === id) {
       await loadDecks();
       const next = visibleDecks()[0];
@@ -6291,13 +6350,13 @@ async function onDeckMenuAct(act, id) {
       de.post("reveal", { path: abs, connector: link.connector || "" });
       de.post("active", { path: abs });
     } else {
-      alert("This lives in File Cabinet connector \u201c" + (link.name || link.connector || "") + "\u201d.\n" + abs);
+      dbxAlert("This lives in File Cabinet connector \u201c" + (link.name || link.connector || "") + "\u201d.\n" + abs);
     }
   }
 }
 
 async function openBinMgr() {
-  if (!deckOf()) { alert("Open a deck first."); return; }
+  if (!deckOf()) { dbxAlert("Open a deck first."); return; }
   mgrState().mode = "bins";
   openMgr();
 }
@@ -6313,9 +6372,9 @@ async function openMgr() {
   if (title) title.textContent = mgr.mode === "decks" ? "Deck manager" : "Bin manager";
   if (hint) {
     hint.textContent = "Titles are display names. Rename changes the folder.";
-    hint.title = mgr.mode === "decks"
+    hint.setAttribute("data-tip", mgr.mode === "decks"
       ? "A display title is separate from the folder on disk. Hide drops a deck from the switcher but does not move it. Rename changes the folder and keeps the deck id."
-      : "A display title is separate from the folder name on disk. Rename changes the folder and keeps old paths working.";
+      : "A display title is separate from the folder name on disk. Rename changes the folder and keeps old paths working.");
   }
   const lab = $("mgrhiddenlab");
   if (lab) lab.hidden = mgr.mode !== "decks";
@@ -6519,7 +6578,7 @@ async function onBinMgrAct(act, rel, did) {
   }
   if (act === "go") {
     if (did && did !== st.deck) {
-      if (!cabLeaveOk()) return;
+      if (!(await cabLeaveOk())) return;
       st.deck = did; localStorage.setItem(wk("dbx.deck"), st.deck);
     }
     st.path = String(rel || "").split("/").filter(Boolean);
@@ -6548,7 +6607,7 @@ async function onBinMgrAct(act, rel, did) {
       de.post("reveal", { path: abs, connector: link.connector || "" });
       de.post("active", { path: abs });
     } else {
-      alert("This lives in File Cabinet connector \u201c" + (link.name || link.connector || "") + "\u201d.\n" + abs);
+      dbxAlert("This lives in File Cabinet connector \u201c" + (link.name || link.connector || "") + "\u201d.\n" + abs);
     }
     return;
   }
@@ -6599,7 +6658,7 @@ async function onBinMgrAct(act, rel, did) {
   }
   if (act === "trash") {
     const who = (row && (row.title || row.name)) || rel;
-    if (!confirm("Move \u201c" + who + "\u201d and everything in it to the trash? It can be put back later.")) return;
+    if (!(await dbxConfirm("Move \u201c" + who + "\u201d and everything in it to the trash? It can be put back later."))) return;
     const j = await api("api/delete-bin", { d: deck, p: rel });
     if (!j.ok) { $("binerr").textContent = j.error || "could not move that bin to the trash"; return; }
     if (deck === st.deck) leaveGone(rel);
@@ -6610,9 +6669,9 @@ async function onBinMgrAct(act, rel, did) {
 
 function bindBinMgr() {
   const btn = $("binmgrbtn");
-  if (btn) btn.onclick = () => openBinMgr();
+  if (btn) btn.onclick = () => { if (!$("binsheet").hidden && mgrState().mode === "bins") { $("binsheet").hidden = true; return; } openBinMgr(); };
   const dbtn = $("deckmgrbtn");
-  if (dbtn) dbtn.onclick = () => openDeckMgr();
+  if (dbtn) dbtn.onclick = () => { if (!$("binsheet").hidden && mgrState().mode === "decks") { $("binsheet").hidden = true; return; } openDeckMgr(); };
   if ($("binclose")) $("binclose").onclick = () => { $("binsheet").hidden = true; };
   if ($("binsheet")) $("binsheet").addEventListener("click", (e) => { if (e.target.id === "binsheet") $("binsheet").hidden = true; });
   if ($("binlist")) {
@@ -6854,13 +6913,13 @@ async function tplCreate() {
   const j = await api("api/new-from-template", { d: st.deck, p: at.parent, template: at.tpl.id, fields: tplRead($("tplbody")) });
   if (!j.ok) { $("tplerr").textContent = j.error || "could not make that card"; return; }
   closeModal($("tplsheet"));
-  if (!cabLeaveOk()) return;
+  if (!(await cabLeaveOk())) return;
   st.path = at.parent.split("/").filter(Boolean); st.pick = j.name; st.edit = false; st.cabOpen = true; st.adding = null;
   await loadXidx(true);
   refresh().then(histCommit);
 }
 if (typeof document !== "undefined" && $("tplsheet")) {
-  $("tplbtn").onclick = () => tplOpen(st.path.join("/"));
+  $("tplbtn").onclick = () => { if (isModalOpen($("tplsheet"))) closeModal($("tplsheet")); else tplOpen(st.path.join("/")); };
   $("tplback").onclick = () => tplDrawPick();
   $("tplcancel").onclick = () => closeModal($("tplsheet"));
   $("tplok").onclick = () => tplCreate();
@@ -6937,11 +6996,13 @@ function dbxNewWindow() {
   const btn = $("newwinbtn");
   if (DBX_WIN) {
     const n = DBX_WIN === "win2" ? "2" : DBX_WIN;
-    document.title = "DATBOX " + n + " · cc.dbx";
+    document.title = "datBOX " + n;
     const mark = document.querySelector(".dex-shell-mark");
-    if (mark) mark.textContent = "DATBOX " + n;
+    if (mark) mark.textContent = "datBOX " + n;
     if (btn) btn.hidden = true;
     return;
   }
   if (btn) btn.onclick = (e) => { e.preventDefault(); dbxNewWindow(); };
 })();
+paintFollow();
+if (typeof luxInit === "function") luxInit();

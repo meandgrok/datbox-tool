@@ -183,7 +183,7 @@ def _page_stashes(folder: Path) -> list[dict[str, Any]]:
     return out
 
 
-STATIC = {"/": "index.html", "/index.html": "index.html", "/app.css": "app.css", "/app.js": "app.js", "/navhist.js": "navhist.js", "/pic-ink.js": "pic-ink.js"}
+STATIC = {"/": "index.html", "/index.html": "index.html", "/app.css": "app.css", "/app.js": "app.js", "/navhist.js": "navhist.js", "/pic-ink.js": "pic-ink.js", "/lux.css": "lux.css", "/lux.js": "lux.js"}
 
 
 # ---------- tiny YAML (list-of-maps files only) ----------
@@ -1605,6 +1605,114 @@ def crate_backlinks(crate: str) -> dict[str, Any]:
     return {"ok": True, "crate": want, "links": out}
 
 
+# ---------- wiki index (DBX_LUX 20261227) ----------
+# Read-only. What each card carries (fields, pins, threads, stamps, a page excerpt) so the window can
+# browse metadata like a wiki, and the same loose ends dbx.py loose-ends reports. Nothing here writes.
+_WIKI_CARDS: dict[str, tuple[tuple, dict[str, Any]]] = {}
+_WIKI_ID = re.compile(r"^(?:[a-z]+[-_.])?(?:id|ven|sku|key)$", re.I)
+_WIKI_AKA = re.compile(r"^(?:aka|alias|aliases|also[-_ ]known[-_ ]as)$", re.I)
+
+
+def _wiki_card(folder: Path) -> dict[str, Any]:
+    key = (_xl_mt(folder / "file.md"), _xl_mt(folder / "cu-tags.yaml"), _xl_mt(folder / "meta.yaml"))
+    hit = _WIKI_CARDS.get(str(folder))
+    if hit is not None and hit[0] == key:
+        return hit[1]
+    fields: list[dict[str, str]] = []
+    pins: list[str] = []
+    stamps: list[dict[str, Any]] = []
+    try:
+        text = (folder / "file.md").read_text(encoding="utf-8-sig", errors="replace")
+    except OSError:
+        text = ""
+    head, body = split_page(text)
+    hd = flat_fields(head or "")
+    for t in str(hd.get("tags") or "").split(","):
+        t = t.strip().lstrip("#")
+        if t and t not in pins:
+            pins.append(t)
+    lines = [ln.strip() for ln in body.splitlines() if ln.strip() and not ln.lstrip().startswith(("#", "{{", "!["))]
+    excerpt = " ".join(lines)[:220]
+    if cabs_lib is not None:
+        try:
+            meta = cabs_lib.load_yaml(cabs_lib._read(folder / cabs_lib.META)) or {}
+            if isinstance(meta, dict):
+                for h in ("io", "cu", "ab", "dx"):
+                    for f in cabs_lib._fields_out(meta.get(h)):
+                        if f.get("type") != "input" or not f.get("label"):
+                            continue
+                        val = f.get("value")
+                        val = ", ".join(str(x) for x in val) if isinstance(val, list) else str(val if val is not None else "")
+                        if val.strip():
+                            fields.append({"house": h, "label": f["label"], "value": val[:400]})
+                for t in cabs_lib._stamps_out(meta.get("tps")):
+                    stamps.append({"title": t["title"], "at": t["at"], "grain": t["grain"]})
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            cu = cabs_lib.load_yaml(cabs_lib._read(folder / cabs_lib.CU)) or {}
+            for t in cabs_lib._thoughts_out(cu if isinstance(cu, dict) else {}):
+                if t["leaf"] not in pins:
+                    pins.append(t["leaf"])
+        except Exception:  # noqa: BLE001
+            pass
+    ids, aka = [], []
+    for f in fields:
+        lab = f["label"].strip()
+        if _WIKI_ID.match(lab) and "," not in f["value"]:
+            ids.append(f["value"].strip())
+        if _WIKI_AKA.match(lab):
+            aka.extend(x.strip() for x in f["value"].split(",") if x.strip())
+    rec = {"fields": fields, "pins": pins, "stamps": stamps, "ids": ids, "aka": aka, "excerpt": excerpt}
+    _WIKI_CARDS[str(folder)] = (key, rec)
+    return rec
+
+
+def _le_norm(s: Any) -> str:
+    return " ".join(str(s or "").split()).lower()
+
+
+def loose_ends(did: str = "") -> dict[str, Any]:
+    """Same rule as dbx.py loose-ends: thread words with no card; on 2+ cards a word is called for."""
+    rows = [r for r in crate_rows() if r.get("deck") and r.get("kind") != "still"]
+    housed: set[str] = set()
+    for r in rows:
+        housed.add(_le_norm(r.get("title")))
+        stem = Path(str(r.get("path") or "")).name
+        stem = stem[:-8] if stem.endswith(".rosedoc") else stem
+        housed.update((_le_norm(stem), _le_norm(stem.replace("-", " ").replace("_", " "))))
+    words: dict[str, dict[str, Any]] = {}
+    for r in rows:
+        if did and r["deck"] != did:
+            continue
+        for t in r.get("threads") or []:
+            for end in (t.get("from"), t.get("to")):
+                key = _le_norm(end)
+                if not key or key in housed or key.startswith("crate.") or re.match(r"^\^?(?:crate\.)?[0-9A-Fa-f]{16}$", key):
+                    continue
+                w = words.setdefault(key, {"word": " ".join(str(end).split()), "cards": {}})
+                w["cards"][r["crate"]] = {"crate": r["crate"], "title": r["title"], "deck": r["deck"], "deck_name": r["deck_name"]}
+    out = [{"word": w["word"], "cards": list(w["cards"].values())} for w in words.values()]
+    called = sorted((w for w in out if len(w["cards"]) >= 2), key=lambda w: (-len(w["cards"]), w["word"].lower()))
+    single = sorted((w for w in out if len(w["cards"]) < 2), key=lambda w: w["word"].lower())
+    return {"ok": True, "called_for": called, "single": single}
+
+
+def wiki_index(did: str = "") -> dict[str, Any]:
+    root = deck_root(did) if did else None
+    if root is None:
+        return {"ok": False, "error": "no such deck, or its folder is not on this machine"}
+    cards = []
+    for r in crate_rows():
+        if r.get("deck") != did or r.get("kind") == "still":
+            continue
+        rec = _wiki_card(root / r["path"])
+        cards.append({"crate": r["crate"], "title": r["title"], "house": r["house"], "deck": did, "path": r["path"],
+                      "threads": r.get("threads") or [], **rec})
+    le = loose_ends(did)
+    return {"ok": True, "deck": did, "cards": cards, "loose": {"called_for": le["called_for"], "single": le["single"]}}
+
+
 # ---------- follow (DBX_FOLLOW 20261119) ----------
 # store/view.yaml, three blocks plus an optional per-mindset map (DBX_MINDSET 20261120):
 #   page:  where the open DATBOX window is (the page reports it; agents read it with `dbx.py here`)
@@ -1968,6 +2076,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, cab_suggest())
             if path == "/api/crate-index":  # DBX_XLINK 20261119
                 return self._json(200, crate_index())
+            if path == "/api/wiki":  # DBX_LUX 20261227: read-only wiki index for one deck
+                r = wiki_index(q.get("d", ""))
+                return self._json(200 if r["ok"] else 400, r)
+            if path == "/api/loose-ends":
+                return self._json(200, loose_ends(q.get("d", "")))
             if path == "/api/backlinks":
                 r = crate_backlinks(q.get("crate", ""))
                 return self._json(200 if r["ok"] else 400, r)

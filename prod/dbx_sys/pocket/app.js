@@ -145,7 +145,8 @@
     bins.forEach(function (b) {
       var c = el("button", "pk-chip", b.p ? b.pl : b.dl);
       c.type = "button";
-      c.title = boxLabel(b);
+      c.setAttribute("data-tip", boxLabel(b));
+      c.setAttribute("aria-label", boxLabel(b));
       c.setAttribute("aria-pressed", sameBox(b, t) ? "true" : "false");
       c.addEventListener("click", function () { setTarget(b); $("text").focus(); });
       chips.appendChild(c);
@@ -1117,5 +1118,32 @@
     loadLast(false);
     autosize();
   }
+  /* Rosewood tooltip: hover shows data-tip in a styled bubble, never a native title. */
+  (function wireTips() {
+    var tip = el("div", "rw-tip");
+    tip.setAttribute("role", "tooltip"); tip.hidden = true;
+    document.body.appendChild(tip);
+    var at = null, timer = 0;
+    function hide() { clearTimeout(timer); at = null; tip.hidden = true; }
+    document.addEventListener("pointerover", function (e) {
+      if (e.pointerType === "touch") return;
+      var n = e.target.closest ? e.target.closest("[data-tip]") : null;
+      if (n === at) return;
+      hide();
+      if (!n) return;
+      at = n;
+      timer = setTimeout(function () {
+        if (at !== n || !n.isConnected) return;
+        tip.textContent = n.getAttribute("data-tip"); tip.hidden = false;
+        var r = n.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
+        var top = r.bottom + 7 + h > innerHeight - 6 ? r.top - 7 - h : r.bottom + 7;
+        tip.style.left = Math.round(Math.max(6, Math.min(innerWidth - w - 6, r.left + r.width / 2 - w / 2))) + "px";
+        tip.style.top = Math.round(Math.max(6, top)) + "px";
+      }, 420);
+    });
+    document.addEventListener("pointerout", function (e) { if (at && !(e.relatedTarget && at.contains(e.relatedTarget))) hide(); });
+    document.addEventListener("pointerdown", hide, true);
+    document.addEventListener("keydown", hide, true);
+  })();
   init();
 })();

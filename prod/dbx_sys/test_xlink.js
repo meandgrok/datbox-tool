@@ -47,7 +47,7 @@ ok(/xl-miss/.test(sandbox.xlNode("crate.CCCCCCCCCCCCCCCC")), "unknown crate id i
 const S1 = "crate.5111111111111111";
 sandbox.st.xidx.push({ crate: S1, title: "Leaf study <wet>", house: "", deck: "c1", deck_name: "Sketchbook", path: "garden/leaf-study.roseimg", kind: "still", caption: "After rain." });
 const h4 = sandbox.mdInline("a [[" + S1 + "]] b ^" + S1 + " c [[leaf study <wet>]]");
-ok(/<a href="#" class="xl xl-still h-none" data-crate="crate.5111111111111111" title="crate.5111111111111111 · picture|<a href="#" class="xl xl-still h-none" data-crate="crate.5111111111111111" title="crate.5111111111111111 · picture · Sketchbook">Leaf study &lt;wet&gt;<\/a>/.test(h4), "a still shows as a titled picture chip");
+ok(/<a href="#" class="xl xl-still h-none" data-crate="crate.5111111111111111" data-tip="crate.5111111111111111 · picture|<a href="#" class="xl xl-still h-none" data-crate="crate.5111111111111111" data-tip="crate.5111111111111111 · picture · Sketchbook">Leaf study &lt;wet&gt;<\/a>/.test(h4), "a still shows as a titled picture chip");
 ok((h4.match(/xl-still/g) || []).length === 2, "[[crate]] and ^crate both resolve to the still");
 ok(/class="xl xl-miss"[^>]*>leaf study &lt;wet&gt;<\/span>/.test(h4), "a picture's title is a name, not a key: [[title]] does not join it");
 ok(/class="xl xl-still h-none"/.test(sandbox.xlNode(S1)), "a thread to a still is a picture chip");

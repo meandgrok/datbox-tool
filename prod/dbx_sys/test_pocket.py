@@ -750,7 +750,7 @@ class HttpTests(unittest.TestCase):
     def test_desk_page_is_still_the_desk_page(self):
         st, _h, raw = self.get("/")
         self.assertEqual(st, 200)
-        self.assertIn(b"DATBOX \xc2\xb7 cc.dbx", raw)
+        self.assertIn(b"<title>datBOX</title>", raw)
         self.assertNotIn(b"viewport", raw, "the desk page is untouched")
 
     def test_capture_find_open_save_and_the_stale_refusal(self):
@@ -954,9 +954,9 @@ class PageFileTests(unittest.TestCase):
         self.assertIn('name="theme-color" content="#0a0c12"', html)
         self.assertIn('name="color-scheme" content="dark"', html)
         self.assertIn("apple-touch-icon.png?v=3", html)
-        self.assertIn("app.css?v=5", html)
+        self.assertIn("app.css?v=6", html)
         self.assertIn("md.js?v=5", html)
-        self.assertIn("app.js?v=5", html)
+        self.assertIn("app.js?v=7", html)
         self.assertIn("Last saved", html)
         self.assertIn("On this phone", html)
         self.assertIn('id="last"', html)
@@ -985,7 +985,7 @@ class PageFileTests(unittest.TestCase):
         self.assertNotIn("#c4202a", css)
         self.assertIn("#0e1016", css)
         self.assertIn("#6a8cff", css)
-        self.assertIn("#a070ff", css)
+        self.assertIn("--pk-go: var(--dex-role-cta-bg,", css)
         self.assertRegex(css, r"--pk-bg:\s*var\(--dex-role-app,\s*#0e1016\)")
         self.assertIn(".pk-body.pk-md", css)
         self.assertIn(".pk-tabs", css)

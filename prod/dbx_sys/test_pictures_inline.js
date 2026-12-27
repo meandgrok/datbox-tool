@@ -45,6 +45,7 @@ class El {
   get className() { return [...this.cls].join(" "); } set className(v) { this.cls = new Set(String(v).split(/\s+/).filter(Boolean)); }
   get classList() { const c = this.cls; return { add: (x) => c.add(x), contains: (x) => c.has(x) }; }
   getAttribute(k) { return this.attrs[k]; }
+  setAttribute(k, v) { this.attrs[k] = String(v); }
   closest(sel) { let e = this; while (e) { if (sel === ".md-pic" && e.cls.has("md-pic")) return e; e = e.parent; } return null; }
   replaceWith(n) { this.parent.child = n; n.parent = this.parent; this.parent = null; }
 }

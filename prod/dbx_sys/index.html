@@ -1,20 +1,58 @@
 <!doctype html>
-<html lang="en" data-theme="DEX_DARK"><head><meta charset="utf-8"><title>DATBOX · cc.dbx</title>
+<html lang="en" data-theme="DEX_DARK"><head><meta charset="utf-8"><title>datBOX</title>
+<script>try { if (window.self !== window.top) document.documentElement.setAttribute("data-rw-framed", "true"); } catch (e) { document.documentElement.setAttribute("data-rw-framed", "true"); }</script>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="app.css?v=20261213-rail4">
+<link rel="stylesheet" href="app.css?v=20261227-lux">
+<link rel="stylesheet" href="lux.css?v=20261227-lux">
 <script src="http://127.0.0.1:43170/skins/dsc-load.js" data-rom="cc.dbx" data-pick></script></head>
-<body>
-<header class="dex-shell" data-deck-chrome data-deck-drag data-deck-drag-root data-deck-controls="min,max,close"><span class="dex-shell-spine" aria-hidden="true"></span><span class="chip dex-shell-chip" data-deck-menu title="cc.dbx · Menu">DBX</span><b class="dex-shell-mark" data-shell-stamp="CASE FILES">DATBOX</b>
-<button id="deckbtn" type="button">deck: <b id="dn">none</b> ▾</button>
-<button id="deckmgrbtn" type="button" title="Deck manager">decks</button>
-<button id="binmgrbtn" type="button" title="Bin manager">bins</button>
-<button id="newwinbtn" type="button" title="Open a second DATBOX window">New window</button>
-<span class="navhist" role="group" aria-label="History"><button type="button" id="navback" aria-label="Back" title="Back (Alt+Left)" disabled>←</button><button type="button" id="navfwd" aria-label="Forward" title="Forward (Alt+Right)" disabled>→</button></span>
-<span class="crumbs" id="crumbs"></span><span class="sp"></span>
-<button id="followgo" type="button" hidden></button><button id="followbtn" type="button" aria-pressed="true">Follow ●</button>
-<button type="button" id="tplbtn" title="New card from a template, in the bin you are in">+ new from template</button><span class="dex-shell-tape" aria-hidden="true"></span><div data-deck-window-controls></div></header>
-<div id="menu" hidden></div>
-<main id="main"><div id="cols"></div><div class="grip" id="split" title="Drag to resize"></div><section id="card"></section></main>
+<body class="lux">
+<header class="rw-win-bar" data-rw-standalone-header data-deck-chrome data-deck-drag data-deck-drag-root data-deck-controls="min,max,close">
+<span class="rw-cart-btn" data-deck-menu data-tip="datBOX menu" aria-label="datBOX menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4.5" y="3" width="15" height="18" rx="2.5"/><path d="M8 7.5h8M8 11h8"/><path d="M4.5 15h15"/><path d="M10.5 18h3"/></svg></span>
+<span class="rw-win-title dex-shell-mark">datBOX</span>
+<span class="rw-win-drag"></span>
+<div data-deck-window-controls></div>
+</header>
+<div id="menu" hidden role="menu" data-dsc-role="menu" aria-label="Decks"></div>
+<main id="main" class="rw-body">
+<aside class="rw-rail" id="rail" aria-label="Deck navigation">
+  <div class="rw-rail-top">
+    <label class="rw-rail-search" data-ico="search"><input id="luxq" type="search" placeholder="Search this deck" autocomplete="off" spellcheck="false" aria-label="Search this deck"></label>
+    <button type="button" class="rw-rail-toggle" id="railshut" data-ico="rail" aria-label="Hide sidebar" aria-expanded="true" aria-controls="rail" data-tip="Hide sidebar (Ctrl+\)"></button>
+  </div>
+  <div class="lux-deckrow">
+    <button id="deckbtn" type="button" class="rw-place-row" data-ico="deck" aria-haspopup="true" aria-expanded="false" aria-controls="menu" data-tip="Switch deck (Alt+D)"><b id="dn">none</b><i class="lux-chev" data-ico="chevDown"></i></button>
+  </div>
+  <nav class="rw-place-list lux-places" aria-label="Places">
+    <button type="button" class="rw-place-row" id="luxhome" data-ico="wiki" data-tip="Browse the whole deck (Alt+H)"><span>Deck overview</span></button>
+    <button type="button" class="rw-place-row" id="luxloose" data-ico="loose" aria-pressed="false" data-tip="Words in threads that have no card yet (Alt+L)"><span>Loose ends</span><em class="lux-count" id="luxloosen" hidden></em></button>
+  </nav>
+  <div class="rw-rail-scroll" id="railscroll">
+    <div id="luxhits" hidden></div>
+    <div id="cols"></div>
+  </div>
+  <div class="rw-rail-foot">
+    <button id="followgo" type="button" hidden></button>
+    <div class="lux-footrow">
+      <button type="button" class="rw-rail-add" id="luxnewcard" data-ico="cardPlus" data-tip="New card in this bin (Alt+N)"><span>New card</span></button>
+      <button type="button" class="rw-action-btn" id="luxnewbin" data-ico="folderPlus" aria-label="New bin" data-tip="New bin here (Alt+Shift+N)"></button>
+      <button type="button" id="tplbtn" class="rw-action-btn" data-ico="tpl" aria-label="New card from template" data-tip="New card from a template, in the bin you are in" hidden></button>
+    </div>
+    <div class="lux-footrow">
+      <button id="followbtn" type="button" class="rw-rail-add" aria-pressed="true"></button>
+      <button id="binmgrbtn" type="button" class="rw-action-btn" data-ico="folder" aria-label="Bin manager" aria-expanded="false" aria-controls="binsheet" data-tip="Bin manager"></button>
+      <button id="deckmgrbtn" type="button" class="rw-action-btn" data-ico="deck" aria-label="Deck manager" aria-expanded="false" aria-controls="binsheet" data-tip="Deck manager"></button>
+      <button id="newwinbtn" type="button" class="rw-action-btn" data-ico="pop" aria-label="New window" data-tip="New window (Alt+W)"></button>
+    </div>
+  </div>
+</aside>
+<div class="grip" id="split" data-tip="Drag to resize"></div>
+<section id="card" class="rw-canvas"></section>
+</main>
+<div id="luxkeep" hidden>
+<span class="navhist" role="group" aria-label="History"><button type="button" id="navback" class="rw-action-btn rw-action-btn--compact" data-ico="back" aria-label="Back" data-tip="Back (Alt+Left)" disabled hidden></button><button type="button" id="navfwd" class="rw-action-btn rw-action-btn--compact" data-ico="fwd" aria-label="Forward" data-tip="Forward (Alt+Right)" disabled hidden></button></span>
+<nav class="crumbs rw-crumb" id="crumbs" aria-label="Where you are"></nav>
+<button type="button" class="rw-rail-toggle" id="railopen" data-ico="rail" aria-label="Show sidebar" aria-expanded="false" aria-controls="rail" data-tip="Show sidebar (Ctrl+\)"></button>
+</div>
 <dialog id="sheet"><div class="s"><h3>New deck</h3>
 <label>Name</label><input id="dname" placeholder="My deck" autocomplete="off">
 <p class="hint" id="dwhere"></p>
@@ -24,8 +62,8 @@
 </details>
 <p class="warn" id="swarn"></p>
 <p class="err" id="serr"></p>
-<div class="row"><button type="button" id="scancel">Cancel</button><button type="button" class="go" id="sadd">Create deck</button></div></div></dialog>
-<div id="ctx" hidden role="menu">
+<div class="row"><button type="button" id="scancel">Cancel</button><button type="button" class="go rw-btn-primary" id="sadd">Create deck</button></div></div></dialog>
+<div id="ctx" hidden role="menu" data-dsc-role="menu">
   <div class="ctx-where" id="ctxwhere"></div>
 </div>
 <dialog id="namesheet"><div class="s"><h3 id="nametitle">Rename</h3>
@@ -34,10 +72,10 @@
 <input id="namein" autocomplete="off">
 <p class="hint" id="namehint"></p>
 <p class="err" id="nameerr"></p>
-<div class="row"><button type="button" id="namecancel">Cancel</button><button type="button" class="go" id="nameok">OK</button></div>
+<div class="row"><button type="button" id="namecancel">Cancel</button><button type="button" class="go rw-btn-primary" id="nameok">OK</button></div>
 </div></dialog>
 <div id="binsheet" hidden><div class="s binmgr"><h3 id="mgrtitle">Bin manager</h3>
-<p class="hint" id="mgrhint" title="A display title is separate from the folder name on disk. Rename changes the folder and keeps old paths working.">Titles are display names. Rename changes the folder.</p>
+<p class="hint" id="mgrhint" data-tip="A display title is separate from the folder name on disk. Rename changes the folder and keeps old paths working.">Titles are display names. Rename changes the folder.</p>
 <div class="mgr-bar">
 <input id="mgrfilter" type="search" placeholder="Find a bin" autocomplete="off" aria-label="Find a bin">
 <button type="button" id="mgrexpand">Expand all</button>
@@ -46,7 +84,7 @@
 </div>
 <div class="bin-list" id="binlist"></div>
 <p class="err" id="binerr"></p>
-<div class="row"><button type="button" id="binnew" class="ico-text" title="New folder" aria-label="New folder">New folder</button><button type="button" id="decknew" class="ico-text" title="New deck" aria-label="New deck">New deck</button><span class="sp"></span><button type="button" id="binclose">Close</button></div>
+<div class="row"><button type="button" id="binnew" class="ico-text" data-tip="New folder" aria-label="New folder">New folder</button><button type="button" id="decknew" class="ico-text" data-tip="New deck" aria-label="New deck">New deck</button><span class="sp"></span><button type="button" id="binclose">Close</button></div>
 </div></div>
 <dialog id="movesheet"><div class="s"><h3>Move to bin</h3>
 <p id="movewho"></p>
@@ -57,15 +95,16 @@
 <label>Or a new bin in the selected folder</label>
 <input id="movenew" placeholder="new bin name">
 <p class="err" id="moveerr"></p>
-<div class="row"><button type="button" id="movecancel">Cancel</button><button type="button" class="go" id="moveok">Move</button></div>
+<div class="row"><button type="button" id="movecancel">Cancel</button><button type="button" class="go rw-btn-primary" id="moveok">Move</button></div>
 </div></dialog>
 <dialog id="tplsheet"><div class="s"><!-- DBX_TPL 20261208 -->
 <h3 id="tpltitle">New card from template</h3>
 <p class="hint" id="tplwhere"></p>
 <div id="tplbody"></div>
 <p class="err" id="tplerr"></p>
-<div class="row"><button type="button" id="tplback" hidden>Back</button><span class="sp"></span><button type="button" id="tplcancel">Cancel</button><button type="button" class="go" id="tplok" hidden>Create card</button></div>
+<div class="row"><button type="button" id="tplback" hidden>Back</button><span class="sp"></span><button type="button" id="tplcancel">Cancel</button><button type="button" class="go rw-btn-primary" id="tplok" hidden>Create card</button></div>
 </div></dialog>
 <script src="pic-ink.js?v=20261125-inkaspect"></script>
 <script src="navhist.js?v=20261120-backnav"></script>
-<script src="app.js?v=20261213-rail4"></script></body></html>
+<script src="lux.js?v=20261227-lux"></script>
+<script src="app.js?v=20261227-lux"></script></body></html>
