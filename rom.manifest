@@ -15,5 +15,6 @@
   "producer_id": "cc",
   "producer": "CC",
   "producer_chip": "cc",
-  "category": "Planning & Vaults"
+  "category": "Planning & Vaults",
+  "version": "0.1.1"
 }
