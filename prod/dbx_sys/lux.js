@@ -26,6 +26,7 @@ function dbxToast(message, kind) {
   if (!msg) return;
   kind = LUX_TOAST_IC[kind] ? kind : "success";
   if (window.RosewoodToast && window.RosewoodToast.hosted) { window.RosewoodToast.show(msg, { kind: kind, source: "datBOX" }); return; }
+  try { if (window.parent && window.parent !== window) { window.parent.postMessage({ type: "rosewood:toast", message: msg, kind: kind, rom: "cc.dbx", source: "datBOX" }, "*"); return; } } catch (e) {}
   var stack = document.getElementById("rwToasts");
   if (!stack) {
     stack = document.createElement("div"); stack.className = "rw-toasts"; stack.id = "rwToasts";
