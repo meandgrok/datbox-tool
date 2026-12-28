@@ -330,14 +330,25 @@ async function pickItem(d, name, kind) {
   histCommit();
 }
 
-/* CAB_ACTIVE 20261023 / CAB_FOLLOW 20261120: tell the desk (its cc.cab dock) which card or .md is shown. */
+/* CAB_ACTIVE 20261023 / CAB_FOLLOW 20261120: tell the desk (its cc.cab dock) which card or .md is shown.
+   SIDECAB_SELECT 20261228 (Rosewood OS sideCAB Selection Rule): every refresh ends here, so each selection or open
+   of a roseDOC card or .md page is announced, and leaving that item (a bin, the deck root, another deck, a deleted
+   or moved card) announces an empty path, which sideCAB reads as "nothing selected". Repeats are not re-sent, and
+   a datBOX that never showed a cabinet item does not clear sideCAB when it opens. */
+let cabAnnounced = null;  /* null: nothing announced yet; "": cleared; otherwise the last path */
 function announceActive() {
   const de = window.__DESK_EMBED;
+  if (!de || !de.post) return;
   const dk = deckOf();
-  if (!de || !de.post || !dk || !dk.path || !st.pick) return;
-  if (!/\.rosedoc$/i.test(st.pick) && !/\.(md|markdown)$/i.test(st.pick)) return;
-  const base = String(dk.path).replace(/[\\/]+$/, ""), sep = base.indexOf("\\") < 0 && base.indexOf("/") >= 0 ? "/" : "\\";
-  de.post("active", { path: base + sep + st.path.concat(st.pick).join(sep) });
+  let path = "";
+  if (dk && dk.path && st.pick && (/\.rosedoc$/i.test(st.pick) || /\.(md|markdown)$/i.test(st.pick))) {
+    const base = String(dk.path).replace(/[\\/]+$/, ""), sep = base.indexOf("\\") < 0 && base.indexOf("/") >= 0 ? "/" : "\\";
+    path = base + sep + st.path.concat(st.pick).join(sep);
+  }
+  if (cabAnnounced === null && !path) { cabAnnounced = ""; return; }
+  if (path === cabAnnounced) return;
+  cabAnnounced = path;
+  de.post("active", { path });
 }
 /* ---- card ---- */
 function when(v) { const n = +v; return n > 1e9 ? new Date(n * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : v; }
@@ -5204,7 +5215,7 @@ function drawCardBase(err) {
   }
 }
 
-async function refresh() { await loadCols(); await loadCard(); drawMenu(); drawCols(); drawCard(); applySplit(); hereSoon(); }
+async function refresh() { await loadCols(); await loadCard(); drawMenu(); drawCols(); drawCard(); applySplit(); hereSoon(); announceActive(); }
 
 /* DBX_MDEDIT 20261119: loose markdown in a bin (AGENTS.md, README.md, notes beside the cards).
    Read view renders it like a card page; Edit opens a plain textarea, Save / Ctrl+S / Ctrl+Enter writes it through
