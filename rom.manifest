@@ -16,7 +16,7 @@
   "producer": "CC",
   "producer_chip": "cc",
   "category": "Planning & Vaults",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "cli": {
     "name": "dbx",
     "script": "dbx.py",

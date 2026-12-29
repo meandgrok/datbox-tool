@@ -8,7 +8,7 @@ Drive standard 1 · datBOX manual 1 · follows [rosewood-hig 00 · Drive it with
 |---|---|
 | ROM | datBOX |
 | SKU | `cc.dbx` |
-| Applies to | datBOX `v0.1.4` and later builds of this branch |
+| Applies to | datBOX `v0.1.5` and later builds |
 | Manual | Drive standard 1, datBOX manual 1 |
 | Mode | operator |
 
@@ -117,7 +117,7 @@ Keep facts separate from ideas. If something hasn't been stated, leave it unknow
 | `backlinks CARD` | Cards linking to this card |
 | `here` | What the datBOX window shows and whether the owner is editing |
 | `view show` | The whole `view.yaml`: page, focus, and last write |
-| `loose-ends [--deck D ...]` | Names with no matching card yet. In v0.1.4 these are thread words; a later build also counts explicit metadata links |
+| `loose-ends [--deck D ...]` | Names with no matching card yet. These include thread words and explicit metadata links |
 | `md show FILE` | A loose Markdown file in the deck |
 
 ### View only
@@ -291,7 +291,7 @@ Acceptance tasks:
 6. Find the owner editing the target card; don't write.
 7. Stamp a historical date such as `1940-07-01`; it reads back as that date.
 
-Known limitations in v0.1.4:
+Known limitations in v0.1.5:
 
 - `find` searches titles, paths, and crate ids, not page content.
 - There is no create-bin command of its own; a new bin appears through an owner-requested move with `--make`, or the owner creates it in datBOX.

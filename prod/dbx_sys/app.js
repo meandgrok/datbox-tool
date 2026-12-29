@@ -28,13 +28,37 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const W_DEF = 200, W_MIN = 150, W_FIRST = 190, CARD_MIN = 360;
 const st = { decks: [], deck: "", path: [], pick: null, cols: [], card: null, crate: null, tab: "all", edit: false, adding: null, terr: "", cabOpen: true, pending: null, cardClash: null, staleSave: false, cab: null, cabEdit: false, cabFocus: null, xidx: null, xidxAt: 0, back: null, md: null, mdEdit: false, mdPending: null, mdStale: false, mindset: "", cabGuess: {}, cabGuessFocus: {} };
 
+/* Drive it with Grok tracks writes from the first request until the whole save operation ends. */
+var driveSaves = { count: 0, ready: false, last: "" };
+function driveSaveStart() {
+  driveSaves.count++;
+  reportDriveDirty();
+}
+function driveSaveEnd() {
+  driveSaves.count = Math.max(0, driveSaves.count - 1);
+  /* Let the caller apply the response (or restore a failed draft) before reporting. */
+  if (driveSaves.ready) queueMicrotask(reportDriveDirty);
+}
+async function driveTrackSave(fn) {
+  driveSaveStart();
+  try { return await fn(); }
+  finally { driveSaveEnd(); }
+}
 async function api(url, body) {
   const opt = body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {};
-  const r = await fetch(url, opt);
-  let j = {};
-  try { j = await r.json(); } catch (e) { j = { ok: false, error: "no answer" }; }
-  j.status = r.status;
-  return j;
+  /* Following the desk with api/here only reports where this window is; it saves no card. */
+  const writing = !!body && String(url).split("?")[0] !== "api/here";
+  const trackedWrite = writing && typeof driveSaveStart === "function";
+  if (trackedWrite) driveSaveStart();
+  try {
+    const r = await fetch(url, opt);
+    let j = {};
+    try { j = await r.json(); } catch (e) { j = { ok: false, error: "no answer" }; }
+    j.status = r.status;
+    return j;
+  } finally {
+    if (trackedWrite) driveSaveEnd();
+  }
 }
 const q = (o) => Object.entries(o).map(([k, v]) => k + "=" + encodeURIComponent(v)).join("&");
 
@@ -2771,9 +2795,13 @@ function secNoteFade(id) {
 function secEnqueue(id, fn) {
   secState();
   st.secPending = (st.secPending || 0) + 1;
+  if (typeof reportDriveDirty === "function") reportDriveDirty();
   const run = (st.secQueue || Promise.resolve()).then(fn)
     .catch((err) => { secNoteSet(id, "could not save: " + ((err && err.message) || err), "err"); paintSection(id); return false; })
-    .finally(() => { st.secPending = Math.max(0, (st.secPending || 1) - 1); });
+    .finally(() => {
+      st.secPending = Math.max(0, (st.secPending || 1) - 1);
+      if (typeof reportDriveDirty === "function") queueMicrotask(reportDriveDirty);
+    });
   st.secQueue = run.then(() => true, () => true);
   return run;
 }
@@ -4722,9 +4750,13 @@ async function stampsAddCommit() {
   a.grain = grain;
   if (!title) { a.title = ""; return true; }
   const stamp = { title, at: stampAt(whenVal), grain };
+  const whenDraft = a.whenEdited ? { whenEdited: true, whenInitial: a.whenInitial } : {};
   a.title = ""; a.when = "";
+  delete a.whenEdited;
+  delete a.whenInitial;
   const ok = await secEnqueue("stamps", () => sendStampsOp({ t: "sadd", stamp }, { focus: { sadd: true } }));
   if (!ok && st.secAdd && st.secAdd.stamps && !st.secAdd.stamps.title) {
+    Object.assign(st.secAdd.stamps, whenDraft);
     st.secAdd.stamps.title = title;
     st.secAdd.stamps.when = whenVal;
     paintSection("stamps", { sadd: true });
@@ -4810,7 +4842,12 @@ function bindStampsSection(fold) {
     const a = () => (st.secAdd && st.secAdd.stamps) || {};
     const t = form.querySelector("#secaddstitle"), w = form.querySelector("#secaddswhen"), g = form.querySelector("#secaddsgrain");
     if (t) t.oninput = () => { a().title = t.value; };
-    if (w) w.oninput = () => { a().when = w.value; };
+    if (w) w.oninput = () => {
+      const draft = a();
+      if (!draft.whenEdited) draft.whenInitial = w.defaultValue;
+      draft.whenEdited = true;
+      draft.when = w.value;
+    };
     if (g) g.onchange = () => { a().grain = g.value; };
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -5126,6 +5163,7 @@ function drawCard(err) {
   if (typeof luxBeforeCard === "function") luxBeforeCard();
   drawCardBase(err);
   if (typeof luxAfterCard === "function") luxAfterCard();
+  if (typeof reportDriveDirty === "function") reportDriveDirty();
 }
 function drawCardBase(err) {
   const s = $("card");
@@ -5158,7 +5196,7 @@ function drawCardBase(err) {
     $("ebody").oninput = sync;
     if (tpl) $("tplface").oninput = sync;
     $("cx").onclick = () => { st.edit = false; drawCard(); };
-    $("cs").onclick = async () => {
+    $("cs").onclick = () => driveTrackSave(async () => {
       const face = tpl ? tplRead($("tplface")) : null;
       const pendingTitle = tpl ? (face[tpl.title_field] || t) : $("etitle").value;
       const pendingBody = tpl ? tplJoin(tpl, c.body, $("ebody").value) : $("ebody").value;
@@ -5179,7 +5217,7 @@ function drawCardBase(err) {
       await loadXidx(true);
       await loadCols(); drawCols(); drawCard();
       if (typeof dbxToast === "function") dbxToast("Card saved");
-    };
+    });
     s.onkeydown = (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key && (e.key.toLowerCase() === "s" || e.key === "Enter")) { e.preventDefault(); const b = $("cs"); if (b) b.click(); }
       if (e.key === "Escape") { e.preventDefault(); const b = $("cx"); if (b) b.click(); }
@@ -7030,3 +7068,178 @@ function dbxNewWindow() {
 })();
 paintFollow();
 if (typeof luxInit === "function") luxInit();
+
+/* Drive it with Grok: answer the desk's save-state query before it closes this window. */
+function driveInlineDraftsDirty() {
+  const text = (v) => String(v == null ? "" : v);
+  const nl = (v) => text(v).replace(/\r\n?/g, "\n");
+  const changed = (el, saved, normalize) => {
+    const now = nl(el.value), before = nl(saved);
+    if (now === before) return false;
+    return !(normalize && normalize(now) === normalize(before));
+  };
+  const trim = (v) => v.trim();
+  const words = (v) => v.replace(/\s+/g, " ").trim();
+
+  /* New entries remember their text across repaints, including while the cabinet is folded. */
+  const forms = {
+    meta: [["secaddlab", "lab"], ["secaddval", "val"]],
+    tags: [["secaddfrom", "from"], ["secaddrel", "rel"], ["secaddto", "to"]],
+    crates: [["secaddlrel", "rel"], ["secaddcrate", "q"]],
+    notes: [["secaddntitle", "title"], ["secaddnbody", "body"]],
+    stamps: [["secaddstitle", "title"], ["secaddswhen", "when"]]
+  };
+  for (const id of Object.keys(forms)) {
+    const a = st.secAdd && st.secAdd[id];
+    for (const [field, key] of forms[id]) {
+      const el = $(field);
+      if (el) {
+        if (id === "stamps" && key === "when") {
+          /* A new stamp starts with the current time; only a date the person changed counts. */
+          if (a && a.whenEdited && el.value !== a.whenInitial) return true;
+          if (el.validity && el.validity.badInput) return true;
+        } else if (nl(el.value) !== "") return true;
+      } else if (a && secOn(id) && st.cab && !st.cabEdit) {
+        if (id === "stamps" && key === "when") {
+          if (a.whenEdited && a.when !== a.whenInitial) return true;
+        } else if (nl(a[key]) !== "") return true;
+      }
+    }
+  }
+  const stampAdd = st.secAdd && st.secAdd.stamps;
+  if (stampAdd && secOn("stamps") && st.cab && !st.cabEdit) {
+    const g = $("secaddsgrain");
+    if ((g ? g.value : (stampAdd.grain || "day")) !== "day") return true;
+  }
+
+  for (const el of Array.from(document.querySelectorAll(
+    "#addflabel,#addfval,#addfrom,#addrel,#addto,#addntitle,#addnbody,#secaddpin,.cab .chip-add"
+  ))) {
+    if (nl(el.value) !== "") return true;
+  }
+
+  const fields = document.querySelectorAll("[data-sf],[data-tf],[data-lf],[data-nf],[data-tsf]");
+  for (const el of Array.from(fields)) {
+    const d = el.dataset;
+    if (d.sf) {
+      const f = metaSavedField(d.h, d.i);
+      if (!f) continue;
+      if (d.sf === "lab") {
+        if (changed(el, f.label, trim)) return true;
+      } else if (el.type === "checkbox") {
+        const on = f.value === true || /^(1|true|yes)$/i.test(String(f.value));
+        if (!!el.checked !== on) return true;
+      } else if (changed(el, metaFieldText(f))) return true;
+    } else if (d.tf || d.lf) {
+      const t = d.tf ? tagsSavedThread(d.i) : linksSavedThread(d.i);
+      if (!t) continue;
+      const k = d.tf || d.lf;
+      if (changed(el, k === "rel" ? (t.rel || "is") : t[k], trim)) return true;
+    } else if (d.nf) {
+      const n = notesSavedBits(d.nid);
+      if (!n) continue;
+      if (changed(el, n[d.nf], d.nf === "title" ? words : null)) return true;
+    } else if (d.tsf) {
+      const s = stampsSavedRow(d.sid);
+      if (!s) continue;
+      if (d.tsf === "title" && changed(el, s.title, words)) return true;
+      if (d.tsf === "at" && (changed(el, stampLocal(s.at)) || (el.validity && el.validity.badInput))) return true;
+      if (d.tsf === "grain" && changed(el, s.grain || "day")) return true;
+    }
+  }
+  return false;
+}
+function driveDirtyState() {
+  let title = "", item = "";
+  if (st.pick) {
+    const md = isMdName(st.pick);
+    if (md) title = (st.md && st.md.name) || st.pick;
+    else if (st.card && !st.card.error) title = cardTitleOf(st.card);
+    else title = String(st.pick).replace(/\.rosedoc$/i, "");
+    const dk = deckOf();
+    if (dk && dk.path) {
+      const base = String(dk.path).replace(/[\\/]+$/, "");
+      const sep = base.indexOf("\\") < 0 && base.indexOf("/") >= 0 ? "/" : "\\";
+      item = base + sep + st.path.concat(st.pick).join(sep);
+    } else item = st.path.concat(st.pick).join("/");
+  }
+  let templateDirty = false;
+  if (st.edit && st.card && !st.card.error && $("tplface") && $("ebody")) {
+    const tpl = tplOf(st.card);
+    templateDirty = !!(tpl && tplDirty(st.card, tpl));
+  }
+  return {
+    dirty: !!(pageDirty() || templateDirty || (st.cab && st.cab.dirty) || driveInlineDraftsDirty() ||
+      driveSaves.count > 0 || (st.secPending || 0) > 0),
+    title: String(title || "").replace(/\s+/g, " ").trim(),
+    item
+  };
+}
+function reportDriveDirty() {
+  if (!driveSaves.ready) return;
+  let state;
+  try { state = driveDirtyState(); }
+  catch (err) {
+    state = { dirty: true, title: st.pick ? String(st.pick) : "", item: "" };
+  }
+  document.documentElement.dataset.dirty = state.dirty ? "true" : "false";
+  if (state.title) document.documentElement.dataset.documentTitle = state.title;
+  else delete document.documentElement.dataset.documentTitle;
+  window.__rosewoodDirty = state.dirty;
+  const de = window.__DESK_EMBED;
+  if (!de || window.parent === window) return;
+  const key = JSON.stringify(state);
+  if (key === driveSaves.last) return;
+  driveSaves.last = key;
+  de.post("dirty", Object.assign({}, state));
+}
+
+
+/* Count each multi-step save as one operation, including lookups before and after its writes. */
+{ const original = saveAllCab; saveAllCab = function (...args) { return driveTrackSave(() => original.apply(this, args)); }; }
+{ const original = metaAddCommit; metaAddCommit = function (...args) { return driveTrackSave(() => original.apply(this, args)); }; }
+{ const original = tagsThreadAddCommit; tagsThreadAddCommit = function (...args) { return driveTrackSave(() => original.apply(this, args)); }; }
+{ const original = linksAddCommit; linksAddCommit = function (...args) { return driveTrackSave(() => original.apply(this, args)); }; }
+{ const original = linksRedCommit; linksRedCommit = function (...args) { return driveTrackSave(() => original.apply(this, args)); }; }
+{ const original = linksPlainCommit; linksPlainCommit = function (...args) { return driveTrackSave(() => original.apply(this, args)); }; }
+{ const original = notesAddCommit; notesAddCommit = function (...args) { return driveTrackSave(() => original.apply(this, args)); }; }
+{ const original = stampsAddCommit; stampsAddCommit = function (...args) { return driveTrackSave(() => original.apply(this, args)); }; }
+{ const original = saveMd; saveMd = function (...args) { return driveTrackSave(() => original.apply(this, args)); }; }
+
+window.addEventListener("message", (e) => {
+  const de = window.__DESK_EMBED;
+  const d = e.data;
+  if (!de || !d || typeof d !== "object" || d.desk !== "cc.srf" || d.t !== "query-dirty") return;
+  if (e.source !== window.parent || e.origin !== de.desk) return;
+  reportDriveDirty();
+  let state;
+  try { state = driveDirtyState(); }
+  catch (err) { state = { dirty: true, title: st.pick ? String(st.pick) : "", item: "" }; }
+  de.post("dirty-state", { query_id: d.query_id, dirty: state.dirty, title: state.title, item: state.item });
+});
+(() => {
+  driveSaves.ready = true;
+  /* Reactive cabinet actions change state in their handlers; report after the handler has run. */
+  const later = () => queueMicrotask(reportDriveDirty);
+  ["input", "change", "compositionend", "submit", "reset"].forEach((type) => {
+    document.addEventListener(type, () => { reportDriveDirty(); later(); });
+  });
+  ["click", "keydown", "keyup", "focusout", "drop"].forEach((type) => {
+    document.addEventListener(type, later, true);
+    document.addEventListener(type, later);
+    window.addEventListener(type, later);
+  });
+  if (typeof MutationObserver === "function") {
+    new MutationObserver((records) => {
+      if (records.some((r) => r.type === "childList" ? (r.addedNodes.length || r.removedNodes.length) :
+          !(r.target === document.documentElement && (r.attributeName === "data-dirty" || r.attributeName === "data-document-title")))) {
+        reportDriveDirty();
+      }
+    }).observe(document.documentElement, {
+      childList: true, subtree: true, attributes: true, attributeFilter: ["hidden", "open", "class"]
+    });
+  }
+  /* Some cabinet actions only update state; catch those changes as well. */
+  setInterval(reportDriveDirty, 500);
+  reportDriveDirty();
+})();
