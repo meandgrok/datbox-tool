@@ -8,7 +8,7 @@ Drive standard 1 · datBOX manual 1 · follows [rosewood-hig 00 · Drive it with
 |---|---|
 | ROM | datBOX |
 | SKU | `cc.dbx` |
-| Applies to | datBOX `v0.1.5` and later builds |
+| Applies to | datBOX `v0.1.6` and later builds |
 | Manual | Drive standard 1, datBOX manual 1 |
 | Mode | operator |
 
@@ -291,7 +291,7 @@ Acceptance tasks:
 6. Find the owner editing the target card; don't write.
 7. Stamp a historical date such as `1940-07-01`; it reads back as that date.
 
-Known limitations in v0.1.5:
+Known limitations in v0.1.6:
 
 - `find` searches titles, paths, and crate ids, not page content.
 - There is no create-bin command of its own; a new bin appears through an owner-requested move with `--make`, or the owner creates it in datBOX.
