@@ -588,6 +588,15 @@ def read_doc(root: Path, folder: Path, parse_notes=None, legacy_text: str = "") 
         unsafe_ids: set[str] = set()
         for cid in sorted(set(masters) | set(carbons)):
             try:
+                # Check before syncing: repairing a pair must not change or copy an unsafe chip.
+                for chip_path in (masters.get(cid), carbons.get(cid)):
+                    if chip_path is not None and chip_path.exists():
+                        existing, source, _eol = _read_chip(chip_path)
+                        if existing is not None:
+                            try:
+                                cabinet_yaml.parse(source)
+                            except cabinet_yaml.UnsafeFile as e:
+                                raise cabinet_yaml.refusal(folder, chip_path.name, str(e).rstrip(".")) from None
                 n = sync_pair(root, folder, cid, masters.get(cid), carbons.get(cid), rel, warnings)
             except cabinet_yaml.UnsafeFile as e:
                 warnings.append(str(e))
@@ -596,7 +605,7 @@ def read_doc(root: Path, folder: Path, parse_notes=None, legacy_text: str = "") 
                 unsafe_ids.add(cid)
             if n is None:
                 continue
-            if crate and not n["crate"]:
+            if crate and not n["crate"] and cid not in unsafe_ids:
                 n = stamp(carry(n, {**n, "crate": crate}), n["rev"] + 1)
                 _write_pair(root, folder, n, bin_dir(root, n["house"]) / file_name(n), carbon_dir(folder) / file_name(n))
             out.append(n)

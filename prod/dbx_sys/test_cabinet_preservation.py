@@ -387,6 +387,40 @@ Keep me.
         self.assertEqual(carbon.read_bytes(), raw)
 
 
+    def test_reading_unsafe_chip_without_crate_shows_it_and_writes_nothing(self):
+        nc, root, saved, master, carbon = self.chip_setup()
+        data = yaml.safe_load(master.read_text())
+        data["crate"] = ""
+        data["body"] = "Read me as written"
+        plain = "# hand-written note\r\n" + yaml.safe_dump(data, sort_keys=False).replace("\n", "\r\n")
+        variants = {
+            "duplicate keys": plain + "custom: one\r\ncustom: two\r\n",
+            "anchors": plain + "custom: &shared [one, two]\r\nalso: *shared\r\n",
+        }
+
+        def snapshot():
+            return {str(p.relative_to(self.tmp)): p.read_bytes()
+                    for folder in (self.deck, self.tmp / "blotters")
+                    for p in folder.rglob("*") if p.is_file()}
+
+        for name, text in variants.items():
+            for layout in ("both", "different carbon"):
+                with self.subTest(name=name, layout=layout):
+                    master.write_bytes(text.encode("utf-8"))
+                    if layout == "different carbon":
+                        carbon.write_bytes(plain.encode("utf-8"))
+                    else:
+                        carbon.write_bytes(text.encode("utf-8"))
+                    before = snapshot()
+                    notes, warnings = nc.read_doc(root, self.card)
+                    self.assertEqual(snapshot(), before)
+                    shown = next(n for n in notes if n["id"] == saved["id"])
+                    self.assertEqual(shown["title"], "Chip note")
+                    self.assertEqual(shown["body"].strip(), "Read me as written")
+                    self.assertEqual(shown["crate"], "")
+                    self.assertTrue(warnings)
+
+
 class RoundTripTests(base.RoundTripBase):
     """Many real-shaped files, including the repository's example cards."""
 
