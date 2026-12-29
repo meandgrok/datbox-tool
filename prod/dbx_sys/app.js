@@ -4418,8 +4418,11 @@ function stampGrains() { return ["clock", "hour", "day", "month", "year"]; }
 function stampsList(v) {
   let t = v && v.tps;
   if (!Array.isArray(t)) t = (t && Array.isArray(t.stamps)) ? t.stamps : [];
-  return t.filter((s) => s && String(s.title || "").trim() && +s.at > 0);
+  return t.filter((s) => s && String(s.title || "").trim() && stampHasWhen(s.at));
 }
+/* DBX_HISTORICSTAMPS 20261228: a stamp's "at" is epoch seconds and may be negative (dates before 1970).
+   0, empty, or not a number means "no date". */
+function stampHasWhen(at) { if (at === null || at === undefined || at === "") return false; const n = +at; return Number.isFinite(n) && n !== 0; }
 function stampRow(s) {
   const row = (s && s.id) ? { id: String(s.id) } : {};
   row.title = String((s && s.title) || "").trim();
@@ -4433,9 +4436,9 @@ function stampFind(v, id) { return stampsList(v).find((s) => String(s.id || "") 
 function stampPad(n) { return String(n).padStart(2, "0"); }
 function stampLocal(at) {
   const n = +at;
-  if (!(n > 0)) return "";
+  if (!stampHasWhen(n)) return "";
   const d = new Date(n * 1000);
-  return d.getFullYear() + "-" + stampPad(d.getMonth() + 1) + "-" + stampPad(d.getDate()) + "T" + stampPad(d.getHours()) + ":" + stampPad(d.getMinutes());
+  return String(d.getFullYear()).padStart(4, "0") + "-" + stampPad(d.getMonth() + 1) + "-" + stampPad(d.getDate()) + "T" + stampPad(d.getHours()) + ":" + stampPad(d.getMinutes());
 }
 function stampAt(val, keep) {
   const s = String(val || "").trim();
@@ -4443,7 +4446,10 @@ function stampAt(val, keep) {
   const m = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?$/);
   if (!m) return 0;
   const d = new Date(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0), 0);
-  return isNaN(d.getTime()) ? 0 : Math.floor(d.getTime() / 1000);
+  if (isNaN(d.getTime())) return 0;
+  d.setFullYear(+m[1]);  /* years 0001-0099 would otherwise become 1901-1999 */
+  const secs = Math.floor(d.getTime() / 1000);
+  return secs === 0 ? 1 : secs;  /* 0 is reserved for "no date" */
 }
 function applyStampsOp(list, op) {
   const rows = (list || []).map(stampRow);
@@ -4457,7 +4463,7 @@ function stampsOpCheck(base, op) {
   if (op.t === "sadd") {
     const s = stampBits(op.stamp);
     if (!s.title) return "title";
-    if (!(s.at > 0)) return "when";
+    if (!stampHasWhen(s.at)) return "when";
     if (stampIsCreated({ title: s.title })) return "locked";
     if (list.some((r) => String(r.title).trim().toLowerCase() === s.title.toLowerCase() && +r.at === s.at)) return "dupe";
     return "";
@@ -4468,7 +4474,7 @@ function stampsOpCheck(base, op) {
     if (stampIsCreated(cur)) return "locked";
     const to = stampBits(op.to);
     if (!to.title) return "title";
-    if (!(to.at > 0)) return "when";
+    if (!stampHasWhen(to.at)) return "when";
     if (stampIsCreated({ title: to.title })) return "locked";
     return sameVal(stampBits(cur), to) ? "skip" : "";
   }
@@ -4605,8 +4611,15 @@ function stampsUndo() {
 function stampGrainOptions(pick) {
   return stampGrains().map((g) => `<option value="${g}"${g === pick ? " selected" : ""}>${g}</option>`).join("");
 }
+/* Show any dated stamp, including dates before September 2001 and before 1970, which when() leaves as raw numbers. */
+function stampWhenShown(at) {
+  if (!stampHasWhen(at)) return when(at) == null ? "" : when(at);
+  const n = +at;
+  if (n > 1e9) return when(n);
+  return new Date(n * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+}
 function stampWhenText(t) {
-  return String(when(t.at) == null ? "" : when(t.at)) + (t.grain ? " · " + t.grain : "");
+  return String(stampWhenShown(t.at)) + (t.grain ? " · " + t.grain : "");
 }
 /* DBX_RAIL 20261213: the TPS sheet follows term-tps.css. Eras (meta.yaml tps.eras, written by CAB's PIN EVENT)
    show as worldline slips (.era-slip: title, EV code, what happened, perspective · when); stamps are small mono

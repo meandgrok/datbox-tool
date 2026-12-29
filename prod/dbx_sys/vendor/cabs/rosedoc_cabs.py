@@ -568,7 +568,7 @@ def _stamps_out(section: Any) -> list[dict]:
             at = int(row.get("at") or 0)
         except (TypeError, ValueError):
             at = 0
-        if at <= 0:
+        if at == 0:  # 0 means "no date"; negative epoch seconds are dates before 1970
             continue
         grain = str(row.get("grain") or "clock").strip().lower()
         if grain not in GRAINS:
@@ -772,7 +772,7 @@ def _clean_stamps(rows: Any) -> tuple[list[dict] | None, str]:
             at = int(item.get("at") or 0)
         except (TypeError, ValueError):
             return None, "a stamp needs a when"
-        if at <= 0:
+        if at == 0:  # 0 means "no date"; negative epoch seconds are dates before 1970
             return None, "a stamp needs a when"
         grain = str(item.get("grain") or "day").strip().lower()
         if grain not in GRAINS:

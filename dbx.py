@@ -391,7 +391,7 @@ def cmd_show(args: argparse.Namespace) -> int:
     for t in cu.get("threads") or []:
         print(f"thread: {t.get('from')} › {t.get('rel')} › {t.get('to')}")
     for s in view.get("tps") or []:
-        print(f"stamp: {s.get('title')} @ {time.strftime('%Y-%m-%d %H:%M %Z', time.localtime(int(s.get('at') or 0)))} ({s.get('grain')})")
+        print(f"stamp: {s.get('title')} @ {_stamp_when(s.get('at'))} ({s.get('grain')})")
     for n in view.get("notes") or []:
         who = f" [{n['id']}]" if n.get("id") else ""
         on = f" ↳ {n.get('rel')} on {n.get('on')}" if n.get("on") else ""
@@ -673,16 +673,54 @@ def cmd_link(args: argparse.Namespace) -> int:
                f"link {me} › {args.rel} › {them} ({S.card_title(tfolder)}): {verb}")
 
 
+def _local_midnight(year: int, month: int, day: int) -> int:
+    """Local midnight of a calendar date as epoch seconds, for years 0001-9999 on every platform.
+
+    time.mktime refuses dates before 1970 on Windows, so the offset comes from the local timezone
+    rules instead. The result matches mktime's local-midnight meaning."""
+    import datetime as _dt
+    naive = _dt.datetime(year, month, day)
+    guess = int((naive - _dt.datetime(1970, 1, 1)).total_seconds())
+
+    def offset_at(epoch: int) -> int:
+        utc = _dt.datetime(1970, 1, 1) + _dt.timedelta(seconds=epoch)
+        local = _dt.datetime.fromtimestamp(epoch) if epoch >= 0 else _dt.datetime(*time.localtime(epoch)[:6])
+        return int((local - utc).total_seconds())
+
+    try:
+        first = offset_at(guess)
+        epoch = guess - first
+        second = offset_at(epoch)
+        if second != first:  # the offset can differ across a DST change
+            epoch = guess - second
+        return epoch
+    except (OverflowError, OSError, ValueError):
+        return int(time.mktime(naive.timetuple()))
+
+
 def _when(raw: str) -> int:
     raw = (raw or "now").strip().lower()
     if raw == "now":
         return int(time.time())
-    if raw.isdigit():
-        return int(raw)
+    if raw.isdigit() or (raw.startswith("-") and raw[1:].isdigit()):
+        value = int(raw)
+        if value == 0:
+            raise Fail("--at 0 means no date; give now, epoch seconds, or YYYY-MM-DD", 2)
+        return value
+    m = re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})", raw)
+    if m:
+        try:
+            return _local_midnight(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+        except (ValueError, OverflowError, OSError):
+            pass
+    raise Fail("--at is now, epoch seconds, or YYYY-MM-DD (years 0001-9999)", 2)
+
+
+def _stamp_when(at: Any) -> str:
     try:
-        return int(time.mktime(time.strptime(raw, "%Y-%m-%d")))
-    except ValueError:
-        raise Fail("--at is now, epoch seconds, or YYYY-MM-DD", 2) from None
+        return time.strftime("%Y-%m-%d %H:%M %Z", time.localtime(int(at or 0))).replace("  ", " ")
+    except (TypeError, ValueError, OverflowError, OSError):
+        return S.cabs_lib._when(at) if S.cabs_lib is not None else str(at or "")
 
 
 def cmd_stamp(args: argparse.Namespace) -> int:

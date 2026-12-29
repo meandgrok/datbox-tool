@@ -17,7 +17,7 @@ const escSrc = src.match(/\nconst esc = [^\n]+/)[0];
 const icoAt = src.indexOf("var DBX_ICO = {");
 const icoSrc = src.slice(icoAt, src.indexOf("\n};", icoAt) + 3);
 const sb = { st: { cab: { view: {} }, cabEdit: false, secEdit: {}, secNote: {} }, localStorage: { getItem: () => null } };
-vm.runInNewContext(escSrc + "\n" + icoSrc + "\n" + ["ico", "cabFoldOpen", "secOn", "cabSec", "cabSecBtnHTML", "cabSecNoteHTML", "houseLetter", "cabMark", "stampIsCreated", "stampPad", "when", "stampWhenText", "houseBits", "cabErasHTML", "cabStampsReadRowsHTML"].map(grab).join("\n")
+vm.runInNewContext(escSrc + "\n" + icoSrc + "\n" + ["ico", "cabFoldOpen", "secOn", "cabSec", "cabSecBtnHTML", "cabSecNoteHTML", "houseLetter", "cabMark", "stampIsCreated", "stampPad", "when", "stampHasWhen", "stampWhenShown", "stampWhenText", "houseBits", "cabErasHTML", "cabStampsReadRowsHTML"].map(grab).join("\n")
   + "\nthis.R = { cabSec, cabSecBtnHTML, cabSecNoteHTML, cabStampsReadRowsHTML };", sb);
 const R = sb.R, st = sb.st;
 let fails = 0;
