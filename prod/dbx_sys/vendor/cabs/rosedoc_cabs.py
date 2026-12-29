@@ -8,6 +8,7 @@ for #hashtags in page text.
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import os
@@ -20,6 +21,7 @@ from pathlib import Path
 from typing import Any, Iterable, Iterator
 
 import notechips
+import cabinet_yaml
 
 SUFFIX = ".rosedoc"
 MARKER = "rosedoc.yaml"
@@ -173,7 +175,7 @@ def _parse_scalar(s: str) -> Any:
     return s
 
 
-def load_yaml(text: str) -> Any:
+def _legacy_load_yaml(text: str) -> Any:
     lines = [ln.rstrip("\r") for ln in (text or "").split("\n")]
     lines = [ln for ln in lines if not ln.lstrip().startswith("#")]
     pos = [0]
@@ -257,6 +259,20 @@ def load_yaml(text: str) -> Any:
 
     got = block(0)
     return got if got is not None else {}
+
+
+def load_yaml(text: str) -> Any:
+    try:
+        return cabinet_yaml.parse(text or "")
+    except cabinet_yaml.UnsafeFile:
+        # Reading stays possible for older files; writes use the strict reader.
+        try:
+            got = cabinet_yaml.yaml.safe_load((text or "").lstrip("\ufeff"))
+            if isinstance(got, dict):
+                return cabinet_yaml.display_safe(got)
+        except Exception:
+            pass
+        return _legacy_load_yaml(text or "")
 
 
 def split_fm(text: str) -> tuple[dict, str]:
@@ -484,6 +500,18 @@ def _check_file_sigs(folder: Path, body: dict[str, Any]) -> str:
 def _atomic(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + f".tmp-{os.getpid()}-{threading.get_ident()}")
+    if isinstance(text, ExactText):
+        try:
+            with open(tmp, "wb") as fh:
+                fh.write(text.encode("utf-8"))
+                fh.flush()
+                os.fsync(fh.fileno())
+            _check_exact(path, text)
+            os.replace(tmp, path)
+        finally:
+            if tmp.exists():
+                tmp.unlink()
+        return
     data = text if text.endswith("\n") or not text else text + "\n"
     with open(tmp, "w", encoding="utf-8", newline="\n") as fh:
         fh.write(data)
@@ -533,6 +561,12 @@ def _as_dict(item: Any) -> dict | None:
 
 def _fields_out(section: Any) -> list[dict]:
     rows = section.get("fields") if isinstance(section, dict) else None
+    if isinstance(rows, dict):
+        rows = [{"type": "input", "label": str(k), "value": v} for k, v in rows.items()]
+    return _fields_out_list(rows)
+
+
+def _fields_out_list(rows: Any) -> list[dict]:
     if not isinstance(rows, list):
         return []
     out = []
@@ -556,30 +590,7 @@ def _fields_out(section: Any) -> list[dict]:
 
 
 def _stamps_out(section: Any) -> list[dict]:
-    rows = section.get("stamps") if isinstance(section, dict) else None
-    if not isinstance(rows, list):
-        return []
-    out = []
-    for item in rows:
-        row = _as_dict(item)
-        if not row or not str(row.get("title") or "").strip():
-            continue
-        try:
-            at = int(row.get("at") or 0)
-        except (TypeError, ValueError):
-            at = 0
-        if at == 0:  # 0 means "no date"; negative epoch seconds are dates before 1970
-            continue
-        grain = str(row.get("grain") or "clock").strip().lower()
-        if grain not in GRAINS:
-            grain = "clock"
-        out.append({
-            "id": str(row.get("id") or ""),
-            "title": str(row.get("title") or ""),
-            "at": at,
-            "grain": grain,
-        })
-    return out
+    return [row for row in _stamp_views(section) if row is not None]
 
 
 def _thoughts_out(cu: dict) -> list[dict]:
@@ -639,10 +650,15 @@ def _chip_notes(folder: Path, root: Path) -> tuple[list[dict], list[str]]:
 def _old_notes(folder: Path, root: Path) -> list[dict]:
     # BLOTTERS 20261022: old notes stay where they are and show read-only (old: true).
     out = [{**notechips.public(n, folder), "old": True} for n in notechips.old_notes(root, folder)]
-    for i, note in enumerate(parse_notes(_read(folder / NOTES))):
+    for i, note in enumerate(_display_notes(_read(folder / NOTES))):
         if isinstance(note, dict) and str(note.get("house") or "").strip().lower() in HOUSES:
             out.append({**note, "id": f"old-{i}", "old": True})
     return out
+
+
+def _display_notes(text: str) -> list[dict]:
+    full = parse_notes_full(text)
+    return full if full is not None else parse_notes(text)
 
 
 def notes_sig(notes: list[dict]) -> str:
@@ -671,7 +687,7 @@ def read_cabinets(folder: Path, root: Path | None = None) -> dict[str, Any]:
         sig = notes_sig(notes)
         notes = notes + _old_notes(folder, root)
     else:
-        for note in parse_notes(_read(folder / NOTES)):
+        for note in _display_notes(_read(folder / NOTES)):
             if not isinstance(note, dict):
                 continue
             house = str(note.get("house") or "").strip().lower()
@@ -917,6 +933,680 @@ def _save_chip_notes(folder: Path, root: Path, rows: Any, sig: Any) -> None:
                 notechips.drop(root, folder, n["id"])
 
 
+
+# ---------- merge requested changes into the complete file ----------
+
+class ExactText(str):
+    """Text whose bytes, BOM and line endings are written exactly as given."""
+    before: Any = None
+    guarded: bool = False
+
+
+def _exact(text: str, before: bytes | None) -> ExactText:
+    out = ExactText(text)
+    out.before = before
+    out.guarded = True
+    return out
+
+
+def _check_exact(path: Path, text: str) -> None:
+    if isinstance(text, ExactText) and text.guarded:
+        current = cabinet_yaml.read_bytes(path)
+        if current != text.before:
+            raise cabinet_yaml.UnsafeFile(
+                f"{path.name} on {cabinet_yaml.card_name(path.parent)} changed while saving; reload and try again")
+
+
+def _read_for_write(folder: Path, name: str) -> tuple[bytes | None, dict]:
+    raw = cabinet_yaml.read_bytes(folder / name)
+    if raw is None:
+        return None, {}
+    try:
+        return raw, cabinet_yaml.parse(raw.decode("utf-8-sig"))
+    except UnicodeDecodeError:
+        raise cabinet_yaml.refusal(folder, name, "it is not UTF-8 text") from None
+    except cabinet_yaml.UnsafeFile as e:
+        raise cabinet_yaml.refusal(folder, name, str(e).rstrip(".")) from None
+
+
+def _date_epoch(value: Any) -> int | None:
+    if isinstance(value, str):
+        m = re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})", value.strip())
+        if m:
+            try:
+                import datetime as _dt
+                d = _dt.datetime(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+                return int(time.mktime(d.timetuple()))
+            except (ValueError, OverflowError, OSError):
+                return None
+    return None
+
+
+def _stamp_rows(section: Any) -> list | None:
+    if isinstance(section, list):
+        return section
+    if isinstance(section, dict):
+        rows = section.get("stamps")
+        return rows if isinstance(rows, list) else None
+    return None
+
+
+def _stamp_views(section: Any) -> list[Any]:
+    """One displayed stamp (or None if hidden) for every stored stamp."""
+    rows = _stamp_rows(section) or []
+    used = {str(_as_dict_safe(r).get("id")) for r in rows
+            if _as_dict_safe(r) and _as_dict_safe(r).get("id") not in (None, "")}
+    out: list[Any] = []
+    for item in rows:
+        row = _as_dict_safe(item)
+        if not row or not str(row.get("title") or "").strip():
+            out.append(None)
+            continue
+        raw_at = row.get("at")
+        date = _date_epoch(raw_at)
+        try:
+            at = date if date is not None else int(raw_at or 0)
+        except (TypeError, ValueError, OverflowError):
+            out.append(None)
+            continue
+        if at == 0:
+            out.append(None)
+            continue
+        grain = str(row.get("grain") or "clock").strip().lower()
+        if grain not in GRAINS:
+            grain = "clock"
+        sid = str(row.get("id") or "")
+        if not sid:
+            base = _stamp_id(str(row.get("title")), at, "")
+            sid = _unique_stamp_id(base, used)
+            used.add(sid)
+        kept = dict(row)
+        kept.update({"id": sid, "title": str(row.get("title") or ""), "at": at, "grain": grain})
+        out.append(kept)
+    return out
+
+
+def _as_dict_safe(item: Any) -> dict | None:
+    try:
+        return _as_dict(item)
+    except (ValueError, TypeError):
+        return None
+
+
+def _unique_stamp_id(base: str, used: set[str]) -> str:
+    if base not in used:
+        return base
+    n = 2
+    while True:
+        suffix = f"-{n}"
+        candidate = base[:80 - len(suffix)] + suffix
+        if candidate not in used:
+            return candidate
+        n += 1
+
+
+def _one(clean, row):
+    try:
+        got, err = clean([row])
+    except (ValueError, TypeError, AttributeError):
+        return row
+    if err or not got:
+        return row
+    return got[0]
+
+
+def _align(visible: list[tuple], incoming: list[dict], identity, normalize) -> dict[int, int]:
+    """Match incoming rows to stored rows: exact rows first, then by identity."""
+    pairs: dict[int, int] = {}
+    used: set[int] = set()
+
+    def norm(v):
+        return normalize(v)
+
+    normalized = []
+    for pos in range(len(visible)):
+        normalized.append(norm(visible[pos][1]))
+
+    # Exact matches first, so reordering or deleting duplicates keeps the right rows.
+    for j, row in enumerate(incoming):
+        for i in range(len(visible)):
+            if i in used:
+                continue
+            if identity(visible[i][1]) == identity(row) and cabinet_yaml.equal(normalized[i], row):
+                pairs[j] = i
+                used.add(i)
+                break
+    for j, row in enumerate(incoming):
+        if j in pairs:
+            continue
+        key = identity(row)
+        for i in range(len(visible)):
+            if i not in used and key is not None and identity(visible[i][1]) == key:
+                pairs[j] = i
+                used.add(i)
+                break
+    return pairs
+
+
+def _merge_values(stored: Any, view: dict, incoming: dict, normalize, managed: tuple[str, ...]) -> Any:
+    original = _as_dict_safe(stored)
+    if original is None:
+        return copy.deepcopy(incoming)
+    result = copy.deepcopy(original)
+    before = normalize(view)
+    changed = False
+    for k in managed:
+        if not cabinet_yaml.equal(before.get(k), incoming.get(k)):
+            # The view exposes defaults; absent and default can still be a change
+            # when the user selects another value.
+            result[k] = copy.deepcopy(incoming.get(k))
+            changed = True
+    for k, v in incoming.items():
+        if k in managed:
+            continue
+        if k in view and cabinet_yaml.equal(view.get(k), v):
+            continue
+        if k not in result or not cabinet_yaml.equal(result.get(k), v):
+            result[k] = copy.deepcopy(v)
+            changed = True
+    if not changed:
+        return copy.deepcopy(stored)
+    return result
+
+
+def _restore_hidden(original: list, visible_indices: list[int], merged: list[tuple[int | None, Any]]) -> list:
+    """Put entries datBOX does not display back beside their original neighbours."""
+    hidden = [i for i in range(len(original)) if i not in set(visible_indices)]
+    out = list(merged)
+    if not hidden:
+        return [v for _, v in out]
+    for h in hidden:
+        prev = next((i for i in range(h - 1, -1, -1)), None)
+        place = None
+        if prev is not None:
+            for p, (idx, _) in enumerate(out):
+                if idx == prev:
+                    place = p + 1
+                    break
+        if place is None:
+            nxt = next((i for i in range(h + 1, len(original)) if i in visible_indices), None)
+            if prev is None:
+                place = 0
+            else:
+                place = len(out)
+                if nxt is not None:
+                    for p, (idx, _) in enumerate(out):
+                        if idx == nxt:
+                            place = p
+                            break
+        out.insert(place, (h, copy.deepcopy(original[h])))
+    return [v for _, v in out]
+
+
+def _merge_rows(original: list, views: list, incoming: list[dict], identity, normalize,
+                managed: tuple[str, ...], rename: bool = False) -> list:
+    visible = [(i, views[i]) for i in range(len(original)) if views[i] is not None]
+    pairs = _align(visible, incoming, identity, normalize)
+    if rename:
+        # A renamed field arrives without a stable id. Keep its stored extras
+        # when it still occupies the same place, or when it is the only change.
+        unmatched_old = [i for i in range(len(visible)) if i not in pairs.values()]
+        unmatched_new = [j for j in range(len(incoming)) if j not in pairs]
+        if len(visible) == len(incoming):
+            for i in list(unmatched_old):
+                if i in unmatched_new and all(
+                    (p == pairs.get(p)) for p in range(len(visible)) if p in pairs
+                ):
+                    pairs[i] = i
+                    unmatched_old.remove(i)
+                    unmatched_new.remove(i)
+        elif len(unmatched_old) == 1 and len(unmatched_new) == 1:
+            # Ambiguous: deleting one field and adding another looks the same.
+            # Preserve extras only if the client returned that field's extra data.
+            i, j = unmatched_old[0], unmatched_new[0]
+            old = _as_dict_safe(original[visible[i][0]]) or {}
+            extras = {k: v for k, v in old.items() if k not in managed}
+            if extras and all(k in incoming[j] and cabinet_yaml.equal(incoming[j][k], v) for k, v in extras.items()):
+                pairs[j] = i
+
+    merged: list[tuple[int | None, Any]] = []
+    for j, row in enumerate(incoming):
+        if j in pairs:
+            idx, view = visible[pairs[j]]
+            merged.append((idx, _merge_values(original[idx], view, row, normalize, managed)))
+        else:
+            merged.append((None, copy.deepcopy(row)))
+    return _restore_hidden(original, [i for i, _ in visible], merged)
+
+
+def _fields_projection(section: Any) -> tuple[list, list]:
+    rows = section.get("fields") if isinstance(section, dict) else None
+    if isinstance(rows, dict):
+        rows = [{"type": "input", "label": str(k), "value": v} for k, v in rows.items()]
+    if not isinstance(rows, list):
+        return [], []
+    views: list = []
+    for item in rows:
+        got = _fields_out_list([item])
+        views.append(got[0] if got else None)
+    return rows, views
+
+
+def _clean_field_one(rows):
+    return _clean_fields(rows)
+
+
+def _merge_fields(folder: Path, house: str, sec: Any, incoming: list[dict]) -> Any:
+    if sec is None or sec == "":
+        sec = {}
+    if not isinstance(sec, dict):
+        if not incoming:
+            return sec  # the window could not display this section; keep it
+        raise cabinet_yaml.refusal(folder, META, f"its {house} section is not a set of named fields")
+    stored = sec.get("fields")
+    if stored is None or stored == "":
+        rows: list = []
+    elif isinstance(stored, (list, dict)):
+        rows = stored  # type: ignore[assignment]
+    else:
+        if not incoming:
+            return sec
+        raise cabinet_yaml.refusal(folder, META, f"its {house}.fields is neither a list nor named fields")
+
+    _, views = _fields_projection({"fields": rows})
+    if isinstance(rows, dict):
+        mapping = rows
+        source = [{"type": "input", "label": str(k), "value": v} for k, v in mapping.items()]
+    else:
+        source = rows
+
+    def normalize(v):
+        return _one(_clean_field_one, v)
+
+    def identity(v):
+        return str(v.get("label") or "").strip().lower()
+
+    merged = _merge_rows(source, views, incoming, identity, normalize, ("type", "label", "value"), rename=True)
+    if isinstance(rows, dict):
+        out: dict = {}
+        for item in merged:
+            if not isinstance(item, dict):
+                raise cabinet_yaml.refusal(folder, META, f"its {house}.fields contains an unexpected entry")
+            label = str(item.get("label") or "")
+            kind = str(item.get("type") or "input")
+            extras = [k for k in item if k not in ("type", "label", "value")]
+            if kind != "input" or extras or label in out:
+                raise cabinet_yaml.refusal(
+                    folder, META,
+                    f"its {house}.fields is in the older named format, which can hold only one plain value for {label!r}")
+            out[label] = item.get("value")
+        merged_value: Any = out
+    else:
+        merged_value = merged
+
+    if "fields" in sec and cabinet_yaml.equal(sec.get("fields"), merged_value):
+        return sec
+    if not incoming and "fields" not in sec:
+        return sec
+    result = dict(sec)
+    result["fields"] = merged_value
+    return result
+
+
+def _merge_stamps(folder: Path, tps: Any, incoming: list[dict], raw_rows: Any) -> Any:
+    if tps is None or tps == "":
+        tps = {}
+    if isinstance(tps, list):
+        original = tps
+    elif isinstance(tps, dict):
+        original = tps.get("stamps")
+        if original is None or original == "":
+            original = []
+        if not isinstance(original, list):
+            if not incoming:
+                return tps
+            raise cabinet_yaml.refusal(folder, META, "its tps.stamps is not a list")
+    else:
+        if not incoming:
+            return tps
+        raise cabinet_yaml.refusal(folder, META, "its tps section is neither a list nor a set of stamps")
+
+    views = _stamp_views(original)
+    # _clean_stamps fills in an id when none was sent. Remember which ids were
+    # actually supplied, so a new stamp never impersonates an existing one.
+    supplied: list[bool] = []
+    for item in raw_rows or []:
+        if not isinstance(item, dict) or not _one_line(item.get("title"), 200):
+            continue
+        supplied.append(bool(str(item.get("id") or "")))
+    if len(supplied) != len(incoming):
+        supplied = [bool(r.get("id")) for r in incoming]
+
+    visible = [(i, views[i]) for i in range(len(original)) if views[i] is not None]
+
+    def normalize(v):
+        return _one(_clean_stamps, v)
+
+    pairs: dict[int, int] = {}
+    used: set[int] = set()
+
+    # Exact existing rows first.
+    for j, row in enumerate(incoming):
+        for p, (idx, view) in enumerate(visible):
+            if p in used:
+                continue
+            if supplied[j] and str(view["id"]) == str(row.get("id")) and cabinet_yaml.equal(normalize(view), row):
+                pairs[j] = p
+                used.add(p)
+                break
+    for j, row in enumerate(incoming):
+        if j in pairs or not supplied[j]:
+            continue
+        for p, (idx, view) in enumerate(visible):
+            if p not in used and str(view["id"]) == str(row.get("id")):
+                pairs[j] = p
+                used.add(p)
+                break
+
+    taken: set[str] = set()
+    for item in original:
+        d = _as_dict_safe(item)
+        if d and d.get("id") not in (None, ""):
+            taken.add(str(d.get("id")))
+    for view in views:
+        if view:
+            taken.add(str(view["id"]))
+    reserved = {str(row.get("id")) for j, row in enumerate(incoming) if supplied[j]}
+
+    merged: list[tuple[int | None, Any]] = []
+    for j, row in enumerate(incoming):
+        if j in pairs:
+            idx, view = visible[pairs[j]]
+            stored = original[idx]
+            value = _merge_values(stored, view, row, normalize, ("title", "at", "grain"))
+            if not cabinet_yaml.equal(value, stored) and isinstance(value, dict) and not value.get("id"):
+                value["id"] = view["id"]  # edited diary stamp now needs a stable id
+            merged.append((idx, value))
+        else:
+            new = copy.deepcopy(row)
+            sid = str(new.get("id") or _stamp_id(new["title"], new["at"], ""))
+            if not supplied[j] or sid in taken:
+                blocked = taken | reserved
+                if supplied[j]:
+                    blocked.discard(sid)
+                    blocked.add(sid)
+                sid = _unique_stamp_id(sid, blocked)
+            new["id"] = sid
+            taken.add(sid)
+            merged.append((None, new))
+
+    result_rows = _restore_hidden(original, [i for i, _ in visible], merged)
+    if isinstance(tps, list):
+        return result_rows
+    if "stamps" in tps and cabinet_yaml.equal(tps.get("stamps"), result_rows):
+        return tps
+    if not result_rows and "stamps" not in tps:
+        return tps
+    result = dict(tps)
+    result["stamps"] = result_rows
+    return result
+
+
+def _merge_cu_list(folder: Path, cu: dict, key: str, incoming: list[dict], now: int) -> list:
+    original = cu.get(key)
+    if original is None or original == "":
+        original = []
+    if not isinstance(original, list):
+        if not incoming:
+            return original  # type: ignore[return-value]
+        raise cabinet_yaml.refusal(folder, CU, f"its {key} is not a list")
+    views = []
+    for item in original:
+        if key == "thoughts":
+            got = _thoughts_out({key: [item]})
+        else:
+            got = _threads_out({key: [item]})
+        views.append(got[0] if got else None)
+
+    if key == "thoughts":
+        def normalize(v):
+            row = dict(v)
+            # Cleaning replaces non-positive dates with 'now'; use the stored
+            # display value for comparison instead.
+            result, err = _clean_thoughts([row], int(row.get("at") or 0) or now)
+            if err or not result:
+                return v
+            out = dict(result[0])
+            if not row.get("at") or int(row.get("at") or 0) <= 0:
+                out["at"] = row.get("at", 0)
+            return out
+
+        def identity(v):
+            return str(v.get("leaf") or v.get("id") or "").strip().lower()
+
+        normalized_incoming = []
+        for row in incoming:
+            r = dict(row)
+            normalized_incoming.append(r)
+        merged = _merge_rows(original, views, normalized_incoming, identity, normalize, ("id", "at", "leaf"))
+        return merged
+
+    def normalize_thread(v):
+        result, err = _clean_threads([dict(v)], int(v.get("at") or 0) or now)
+        if err or not result:
+            return v
+        out = dict(result[0])
+        if not v.get("at") or int(v.get("at") or 0) <= 0:
+            out["at"] = v.get("at", 0)
+        return out
+
+    def thread_identity(v):
+        return (str(v.get("from") or ""), str(v.get("rel") or "is"), str(v.get("to") or ""))
+
+    return _merge_rows(original, views, incoming, thread_identity, normalize_thread,
+                       ("id", "at", "from", "rel", "to"))
+
+
+def _cu_set(cu: dict, **lists) -> dict:
+    result = dict(cu)
+    for key, rows in lists.items():
+        if key == "threads" and not rows and "threads" not in cu:
+            continue
+        result[key] = rows
+    if cabinet_yaml.equal(result, cu):
+        return cu
+    try:
+        nxt = int(cu.get("next") or 1)
+    except (TypeError, ValueError):
+        nxt = None
+    thoughts = result.get("thoughts")
+    if isinstance(thoughts, list) or thoughts is None:
+        thought_n = len(thoughts or [])
+        if nxt is not None:
+            wanted = max(nxt, thought_n + 1, 1)
+            if "next" not in cu or nxt != wanted:
+                # Keep a missing counter missing only if... existing writers add it.
+                result["next"] = wanted
+        elif "next" in cu:
+            raise UnsafeCu("its next counter is not a number")
+        if "thoughts" not in result and lists.get("thoughts") is not None:
+            result["thoughts"] = []
+    return result
+
+
+class UnsafeCu(ValueError):
+    pass
+
+
+# ---------- cabinet.notes: keep every note and the text around it ----------
+
+def _note_chunks(text: str) -> list[str]:
+    """Split notes on separator lines, without losing any characters' content."""
+    return re.split(r"(?m)^=====\n|^=====$", text)
+
+
+def _strict_note(chunk: str, folder: Path) -> tuple[str, dict, str] | None:
+    t = chunk.replace("\r\n", "\n")
+    if not t.strip():
+        return None
+    lead = len(t) - len(t.lstrip("\n"))
+    body_text = t[lead:]
+    if not body_text.startswith("---\n"):
+        raise cabinet_yaml.refusal(folder, NOTES, "a note has no readable header")
+    m = re.search(r"(?m)^---[ \t]*(?:\n|$)", body_text[4:])
+    if not m:
+        raise cabinet_yaml.refusal(folder, NOTES, "a note header is not closed")
+    header = body_text[4:4 + m.start()]
+    rest = body_text[4 + m.end():]
+    try:
+        meta = cabinet_yaml.parse(header)
+    except cabinet_yaml.UnsafeFile as e:
+        raise cabinet_yaml.refusal(folder, NOTES, str(e).rstrip(".")) from None
+    body = "\n".join(NOTE_SEP if ln == NOTE_ESC else ln for ln in rest.split("\n")).strip("\n")
+    return header, meta, body
+
+
+def parse_notes_full(text: str) -> list[dict] | None:
+    try:
+        out = []
+        for chunk in _note_chunks((text or "").replace("\r\n", "\n").lstrip("\ufeff")):
+            got = _strict_note(chunk, Path("card"))
+            if got is not None:
+                out.append({**got[1], "body": got[2]})
+        return out
+    except cabinet_yaml.UnsafeFile:
+        return None
+
+
+def _notes_write_text(folder: Path, incoming: list[dict], now: int) -> ExactText | None:
+    raw = cabinet_yaml.read_bytes(folder / NOTES)
+    if raw is None:
+        text = ""
+        bom = False
+    else:
+        try:
+            text = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            raise cabinet_yaml.refusal(folder, NOTES, "it is not UTF-8 text") from None
+        bom = text.startswith("\ufeff")
+        if bom:
+            text = text[1:]
+    eol = "\r\n" if "\r\n" in text else "\n"
+    lf = text.replace("\r\n", "\n")
+    chunks = _note_chunks(lf)
+    stored: list[dict] = []
+    for index, chunk in enumerate(chunks):
+        parsed = _strict_note(chunk, folder)
+        if parsed is not None:
+            header, meta, body = parsed
+            stored.append({"index": index, "chunk": chunk, "header": header, "meta": meta, "body": body})
+
+    visible = [s for s in stored if str(s["meta"].get("house") or "").strip().lower() in HOUSES]
+    pairs: dict[int, dict] = {}
+    used: set[int] = set()
+
+    # Match by note id. Notes written by hand may have no id.
+    for j, n in enumerate(incoming):
+        for s in visible:
+            sid = str(s["meta"].get("note_id") or "")
+            if s["index"] not in used and sid and sid == str(n.get("note_id") or ""):
+                pairs[j] = s
+                used.add(s["index"])
+                break
+
+    # _clean_notes generates an id for a note without one; match those by content.
+    original_incoming = getattr(incoming, "raw", None)
+    for j, n in enumerate(incoming):
+        if j in pairs:
+            continue
+        for s in visible:
+            if s["index"] in used:
+                continue
+            if str(s["meta"].get("note_id") or "").startswith("n-"):
+                continue
+            if (str(s["meta"].get("title") or "") == n.get("title")
+                    and str(s["meta"].get("house") or "").strip().lower() == n.get("house")):
+                pairs[j] = s
+                used.add(s["index"])
+                break
+
+    rendered: list[str] = []
+    for j, n in enumerate(incoming):
+        s = pairs.get(j)
+        if s is None:
+            rendered.append(dump_notes([n]))
+            continue
+        meta = copy.deepcopy(s["meta"])
+        view = {**meta, "body": s["body"]}
+        cleaned, err = _clean_notes([view], now)
+        before = cleaned[0] if cleaned else {}
+        changed = False
+        for k in ("house", "title", "classification", "date", "spawned"):
+            b, a = before.get(k), n.get(k)
+            if k == "date" and before:
+                # Missing or unusual dates are displayed as stored; keep them unless edited.
+                try:
+                    old_date = int(meta.get("date") or 0)
+                except (TypeError, ValueError):
+                    old_date = 0
+                if old_date <= 0:
+                    sent = None
+                    if original_incoming is not None and j < len(original_incoming):
+                        sent = original_incoming[j].get("date") if isinstance(original_incoming[j], dict) else None
+                    if sent in (None, "", 0, meta.get("date")) or a == now:
+                        continue
+            if cabinet_yaml.equal(b, a):
+                continue
+            if a is None:
+                meta.pop(k, None)
+            else:
+                meta[k] = a
+            changed = True
+        body_changed = n.get("body", "") != s["body"]
+        if not changed and not body_changed:
+            rendered.append(s["chunk"])
+            continue
+        new_header = cabinet_yaml.rewrite(s["header"].encode("utf-8"), meta) if changed else s["header"]
+        if changed or body_changed:
+            if not body_changed:
+                old = s["chunk"]
+                start = old.find("---\n")
+                header_start = start + 4
+                rendered.append(old[:header_start] + new_header + old[header_start + len(s["header"]):])
+            else:
+                body = "\n".join(NOTE_ESC if ln == NOTE_ESC else ln for ln in [str(n.get("body") or "")])
+                body = "\n".join(NOTE_ESC if ln == NOTE_SEP else ln for ln in str(n.get("body") or "").split("\n"))
+                if new_header and not new_header.endswith("\n"):
+                    new_header += "\n"
+                rendered.append("---\n" + new_header + "---\n" + (body.strip("\n") + "\n" if body.strip("\n") else ""))
+
+    # Notes the window did not show stay exactly where they were.
+    for pos, s in enumerate(stored):
+        if s not in visible:
+            rendered.insert(min(pos, len(rendered)), s["chunk"])
+
+    # Keep blank chunks such as a leading comment? blank chunks are whitespace only.
+    if raw is not None and len(rendered) == len(stored) and all(
+        rendered[i] == stored[i]["chunk"] for i in range(len(stored))
+    ) and not bom:
+        return None
+    if raw is not None and len(rendered) == len(stored) and all(
+        rendered[i] == stored[i]["chunk"] for i in range(len(stored))
+    ):
+        return None
+
+    out = ""
+    for i, part in enumerate(rendered):
+        if i:
+            if out and not out.endswith("\n"):
+                out += "\n"
+            out += NOTE_SEP + "\n"
+        out += part
+    if eol == "\r\n":
+        out = out.replace("\n", "\r\n")
+    return _exact(("\ufeff" if bom else "") + out, raw)
+
+
 def write_cabinets(folder: Path, body: dict[str, Any], root: Path | None = None) -> dict[str, Any]:
     if not isinstance(body, dict):
         return {"ok": False, "error": "nothing to save"}
@@ -972,54 +1662,67 @@ def write_cabinets(folder: Path, body: dict[str, Any], root: Path | None = None)
                 if err:
                     stashed = stash_cabinets(folder, body, err)
                     return {"ok": False, "error": err, "stale": True, "stashed": stashed}
-            meta = load_yaml(_read(folder / META)) or {}
-            if not isinstance(meta, dict):
-                meta = {}
+            # Prepare and verify every file before the first write.
+            pending: list[tuple[Path, ExactText]] = []
+
+            def prepare(name: str, raw: bytes | None, old: dict, updated: dict) -> None:
+                if cabinet_yaml.equal(old, updated):
+                    return
+                try:
+                    text = cabinet_yaml.rewrite(raw, updated)
+                except cabinet_yaml.UnsafeFile as e:
+                    raise cabinet_yaml.refusal(folder, name, str(e).rstrip(".")) from None
+                pending.append((folder / name, _exact(text, raw)))
+
             meta_dirty = bool(fields) or stamps_sent
-            for house, cleaned in fields.items():
-                sec = meta.get(house)
-                if house == "cu" and not cleaned and not isinstance(sec, dict):
-                    continue  # no empty cu: section in meta.yaml until CU writes a field
-                if not isinstance(sec, dict):
-                    sec = {}
-                sec["fields"] = cleaned
-                meta[house] = sec
-            if stamps_sent:
-                tps = meta.get("tps")
-                if not isinstance(tps, dict):
-                    tps = {}
-                tps["stamps"] = stamps or []
-                meta["tps"] = tps
             if meta_dirty:
-                ordered = {h: meta[h] for h in ("io", "cu", "ab", "dx", "tps") if h in meta}
-                ordered.update({k: v for k, v in meta.items() if k not in ordered})
-                _atomic(folder / META, dump_yaml(ordered))
+                raw_meta, meta = _read_for_write(folder, META)
+                updated = copy.deepcopy(meta)
+                for house, cleaned in fields.items():
+                    sec = updated.get(house)
+                    if house not in updated:
+                        if house == "cu" and not cleaned:
+                            continue  # no empty cu: section in meta.yaml until CU writes a field
+                        if not cleaned:
+                            continue
+                    result = _merge_fields(folder, house, sec, cleaned)
+                    if house in updated or result:
+                        updated[house] = result
+                if stamps_sent:
+                    tps_in = body.get("tps") if isinstance(body.get("tps"), dict) else {}
+                    result = _merge_stamps(folder, updated.get("tps"), stamps or [], tps_in.get("stamps") or [])
+                    if "tps" in updated or stamps:
+                        updated["tps"] = result
+                prepare(META, raw_meta, meta, updated)
 
             if thoughts_sent or threads_sent:
-                cu = load_yaml(_read(folder / CU)) or {}
-                if not isinstance(cu, dict):
-                    cu = {}
+                raw_cu, cu = _read_for_write(folder, CU)
+                lists = {}
                 if thoughts_sent:
-                    cu["thoughts"] = thoughts or []
+                    lists["thoughts"] = _merge_cu_list(folder, cu, "thoughts", thoughts or [], now)
                 if threads_sent:
-                    if threads:
-                        cu["threads"] = threads
-                    elif "threads" in cu:
-                        cu["threads"] = []
+                    lists["threads"] = _merge_cu_list(folder, cu, "threads", threads or [], now)
                 try:
-                    nxt = int(cu.get("next") or 1)
-                except (TypeError, ValueError):
-                    nxt = 1
-                thought_n = len(cu.get("thoughts") or [])
-                cu["next"] = max(nxt, thought_n + 1, 1)
-                cu.setdefault("thoughts", [])
-                _atomic(folder / CU, dump_yaml(cu))
+                    updated_cu = _cu_set(cu, **lists)
+                except UnsafeCu as e:
+                    raise cabinet_yaml.refusal(folder, CU, str(e)) from None
+                prepare(CU, raw_cu, cu, updated_cu)
+
+            if not chips and notes is not None:
+                prepared_notes = _notes_write_text(folder, notes, now)
+                if prepared_notes is not None:
+                    pending.append((folder / NOTES, prepared_notes))
+
+            for path, text in pending:
+                _check_exact(path, text)
+            for path, text in pending:
+                _atomic(path, text)
             if chips:
                 if "notes" in body or body.get("notes_sig"):
                     _save_chip_notes(folder, root, body.get("notes"), body.get("notes_sig"))
-            elif notes is not None:
-                _atomic(folder / NOTES, dump_notes(notes or []))
             clear_stashes(folder)
+    except cabinet_yaml.UnsafeFile as e:
+        return {"ok": False, "error": str(e), "refused": True}
     except TimeoutError as e:
         return {"ok": False, "error": str(e)}
     return read_cabinets(folder, root)
@@ -1107,12 +1810,16 @@ def add_missing_pins(folder: Path, slugs: list[str], root: Path | None = None) -
                 out["ok"] = True
                 out["added"] = []
                 return out
-            cu = load_yaml(_read(folder / CU)) or {}
-            if not isinstance(cu, dict):
-                cu = {}
-            thoughts = list(_thoughts_out(cu))
+            raw_cu, cu = _read_for_write(folder, CU)
+            original = cu.get("thoughts")
+            if original is None or original == "":
+                original = []
+            if not isinstance(original, list):
+                raise cabinet_yaml.refusal(folder, CU, "its thoughts is not a list")
+            thoughts = copy.deepcopy(original)
             now = int(time.time())
-            have_now = {str(t.get("leaf") or t.get("id") or "").strip().lower() for t in thoughts}
+            have_now = {str(t.get("leaf") or t.get("id") or "").strip().lower()
+                        for t in _thoughts_out(cu)}
             added: list[str] = []
             for slug in missing:
                 if slug in have_now:
@@ -1125,14 +1832,15 @@ def add_missing_pins(folder: Path, slugs: list[str], root: Path | None = None) -
                 out["ok"] = True
                 out["added"] = []
                 return out
-            cu["thoughts"] = thoughts
             try:
-                nxt = int(cu.get("next") or 1)
-            except (TypeError, ValueError):
-                nxt = 1
-            cu["next"] = max(nxt, len(thoughts) + 1, 1)
-            cu.setdefault("thoughts", [])
-            _atomic(folder / CU, dump_yaml(cu))
+                updated = _cu_set(cu, thoughts=thoughts)
+            except UnsafeCu as e:
+                raise cabinet_yaml.refusal(folder, CU, str(e)) from None
+            try:
+                text = cabinet_yaml.rewrite(raw_cu, updated)
+            except cabinet_yaml.UnsafeFile as e:
+                raise cabinet_yaml.refusal(folder, CU, str(e).rstrip(".")) from None
+            _atomic(folder / CU, _exact(text, raw_cu))
             out = dict(read_cabinets(folder, root))
             out["ok"] = True
             out["added"] = added

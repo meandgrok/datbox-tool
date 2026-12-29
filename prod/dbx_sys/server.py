@@ -280,13 +280,18 @@ def _pack_card(did: str, rel: str, folder: Path, pins_pending: list[str] | None 
 
 
 def atomic_write(path: Path, text: str) -> None:
+    exact = cabs_lib is not None and isinstance(text, getattr(cabs_lib, "ExactText", ()))
     # Preserve an existing file's newline convention; new files are UTF-8/LF, never BOM.
     try:
         before = path.read_bytes()
     except FileNotFoundError:
         before = None
-    eol = "\r\n" if before is not None and b"\r\n" in before else "\n"
-    data = text.replace("\r\n", "\n").replace("\r", "\n").replace("\n", eol).encode("utf-8")
+    if exact:
+        cabs_lib._check_exact(path, text)
+        data = text.encode("utf-8")
+    else:
+        eol = "\r\n" if before is not None and b"\r\n" in before else "\n"
+        data = text.replace("\r\n", "\n").replace("\r", "\n").replace("\n", eol).encode("utf-8")
     fd, tmp = tempfile.mkstemp(prefix="." + path.name + ".", suffix=".dbxtmp", dir=str(path.parent))
     try:
         with os.fdopen(fd, "wb") as f:

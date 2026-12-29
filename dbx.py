@@ -121,7 +121,9 @@ def _checked_write(path: Path, text: str, final_newline: bool) -> None:
     seen = _SEEN.get(_key(path))
     if seen is not None and path.exists() and path.read_bytes() != seen:
         raise Fail(f"{path} changed since this command read it; nothing written. Read it again and retry.")
-    if final_newline and text and not text.endswith("\n"):
+    if final_newline and text and not text.endswith("\n") and not (
+        S.cabs_lib is not None and isinstance(text, getattr(S.cabs_lib, "ExactText", ()))
+    ):
         text += "\n"
     path.parent.mkdir(parents=True, exist_ok=True)
     _SERVER_WRITE(path, text)  # keeps CRLF/LF, no BOM, temp file + os.replace
