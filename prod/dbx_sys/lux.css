@@ -379,3 +379,43 @@ body.lux .rw-toast-x:hover, body.lux .rw-toast-x:focus-visible { background: var
   .rw-toast, .rw-tip, body.lux dialog.rw-dialog[open], body.lux #ctx, body.lux #menu { animation: none; }
   .lux-tile { transition: none; }
 }
+
+/* ---------- POSHPASS 20261228 (5): built-in cabinet view rows tinted by cabinet house ----------
+   The DBX_SCAN view folds flattened cabinet rows to one ink. Give each row a house-colored left rail
+   and a faint house wash from the Mira DSC house tokens (--dbx-house-*), so IO / CU / AB / DX / TPS
+   rows read apart at a glance while text stays in the reading ink (>= 4.5:1 in both skins). */
+body.lux .cab-read .rv-f[class*="h-"],
+body.lux .cab-read .rv-thr[class*="h-"],
+body.lux .cab-read .rv-pin[class*="h-"],
+body.lux .cab-read .cab-srow[class*="h-"] {
+  position: relative;
+  padding: 3px 8px 3px 11px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--cab) 11%, transparent), color-mix(in srgb, var(--cab) 4%, transparent));
+  box-shadow: inset 3px 0 0 color-mix(in srgb, var(--cab) 88%, transparent);
+}
+body.lux .cab-read .rv-f.h-none, body.lux .cab-read .rv-thr.h-none, body.lux .cab-read .rv-pin.h-none, body.lux .cab-read .cab-srow.h-none {
+  background: transparent; box-shadow: inset 3px 0 0 color-mix(in srgb, var(--dbx-mute) 35%, transparent);
+}
+body.lux .cab-read .rv-f[class*="h-"] .cab-mark,
+body.lux .cab-read .rv-thr[class*="h-"] .cab-mark,
+body.lux .cab-read .rv-pin[class*="h-"] .cab-mark,
+body.lux .cab-read .rv-note[class*="h-"] .cab-mark {
+  color: color-mix(in srgb, var(--cab) 50%, var(--dbx-ink));
+  font-weight: 700;
+}
+body.lux .cab-read .rv-note[class*="h-"] {
+  border-top: 0;
+  border-left: 3px solid color-mix(in srgb, var(--cab) 88%, transparent);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--cab) 10%, var(--dbx-slip)), color-mix(in srgb, var(--cab) 4%, var(--dbx-slip)));
+}
+:root[data-dsc-skin="cc.dxl"] body.lux .cab-read .rv-f[class*="h-"],
+:root[data-dsc-skin="cc.dxl"] body.lux .cab-read .rv-thr[class*="h-"],
+:root[data-dsc-skin="cc.dxl"] body.lux .cab-read .rv-pin[class*="h-"],
+:root[data-dsc-skin="cc.dxl"] body.lux .cab-read .cab-srow[class*="h-"] {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--cab) 7%, transparent), color-mix(in srgb, var(--cab) 2.5%, transparent));
+  box-shadow: inset 3px 0 0 color-mix(in srgb, var(--cab) 82%, transparent);
+}
+:root[data-dsc-skin="cc.dxl"] body.lux .cab-read .rv-note[class*="h-"] {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--cab) 7%, var(--dbx-slip)), color-mix(in srgb, var(--cab) 3%, var(--dbx-slip)));
+}
