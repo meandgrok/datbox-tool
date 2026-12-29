@@ -80,7 +80,9 @@ _TAGS = {
 
 
 class CabinetDumper(yaml.SafeDumper):
-    yaml_implicit_resolvers = CabinetLoader.yaml_implicit_resolvers
+    # Quote strings that other apps (standard YAML) would read as dates,
+    # booleans or numbers.
+    yaml_implicit_resolvers = yaml.SafeDumper.yaml_implicit_resolvers
 
     def increase_indent(self, flow=False, indentless=False):
         return super().increase_indent(flow, False)
@@ -213,10 +215,10 @@ def _end_line(node) -> int:
 def _dedent(text: str, col: int) -> str:
     out = []
     for ln in _split(text):
-        if ln[:col].strip() == "":
-            out.append(ln[col:])
-        elif not ln.strip():
+        if not ln.strip():
             out.append(ln)
+        elif ln[:col] == " " * col:
+            out.append(ln[col:])
         else:
             raise _NoPatch()
     return "".join(out)
@@ -565,6 +567,8 @@ def _patch(text: str, old: Any, new: Any) -> str:
         return "".join(out)
 
     if isinstance(old, list) and isinstance(new, list) and isinstance(node, yaml.SequenceNode) and not node.flow_style:
+        if not new:
+            raise _NoPatch()  # the parent writes an explicit empty list
         rows = _entries(text, node)
         if len(rows) != len(old):
             raise _NoPatch()

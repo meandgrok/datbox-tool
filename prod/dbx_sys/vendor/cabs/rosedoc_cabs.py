@@ -1352,6 +1352,32 @@ def _merge_stamps(folder: Path, tps: Any, incoming: list[dict], raw_rows: Any) -
     return result
 
 
+def _raw_time(row: dict) -> int:
+    try:
+        return int(row.get("at") or 0)
+    except (TypeError, ValueError, OverflowError):
+        return 0
+
+
+def _keep_undated(cleaned: list[dict], raw: Any) -> list[dict]:
+    raw_rows = []
+    for item in raw if isinstance(raw, list) else []:
+        if not isinstance(item, dict):
+            continue
+        raw_rows.append(item)
+    # Callers below filter the same way only when every raw row survives.
+    out = [dict(r) for r in cleaned]
+    if len(raw_rows) == len(out):
+        pairs = list(zip(out, raw_rows))
+    else:
+        pairs = []
+    for out_row, raw_row in pairs:
+        at = _raw_time(raw_row)
+        if at <= 0:
+            out_row["at"] = at
+    return out
+
+
 def _merge_cu_list(folder: Path, cu: dict, key: str, incoming: list[dict], now: int) -> list:
     original = cu.get(key)
     if original is None or original == "":
@@ -1698,14 +1724,24 @@ def write_cabinets(folder: Path, body: dict[str, Any], root: Path | None = None)
             if thoughts_sent or threads_sent:
                 raw_cu, cu = _read_for_write(folder, CU)
                 lists = {}
+                # Cleaning gives undated pins and threads the current time.
+                # An existing undated entry sent back unchanged must stay undated.
+                thoughts_in = _keep_undated(thoughts or [], cu_in.get("thoughts"))
+                threads_in = _keep_undated(threads or [], cu_in.get("threads"))
                 if thoughts_sent:
-                    lists["thoughts"] = _merge_cu_list(folder, cu, "thoughts", thoughts or [], now)
+                    lists["thoughts"] = _merge_cu_list(folder, cu, "thoughts", thoughts_in, now)
                 if threads_sent:
-                    lists["threads"] = _merge_cu_list(folder, cu, "threads", threads or [], now)
+                    lists["threads"] = _merge_cu_list(folder, cu, "threads", threads_in, now)
                 try:
                     updated_cu = _cu_set(cu, **lists)
                 except UnsafeCu as e:
                     raise cabinet_yaml.refusal(folder, CU, str(e)) from None
+                for key in ("thoughts", "threads"):
+                    rows_now = updated_cu.get(key)
+                    if isinstance(rows_now, list):
+                        for row in rows_now:
+                            if isinstance(row, dict) and row.get("at") == 0 and row not in (cu.get(key) or []):
+                                row["at"] = now
                 prepare(CU, raw_cu, cu, updated_cu)
 
             if not chips and notes is not None:
