@@ -12,7 +12,11 @@ Early-stage production — runs. A local archive of cards organized into decks, 
 
 A Pocket ROM by CC (SKU `cc.dbx`), shared as part of [me & grok](https://github.com/meandgrok).
 
-![DATBOX with the Garden Notes demo deck: bins on the left, the Plants cards, and the Cherry tomatoes card open with its linked crate and tag](screenshot.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/datbox-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/datbox-light.png">
+  <img alt="datBOX showing the Garden Notes deck, with cards grouped into Ideas, Kitchen, and Plants." src="docs/screenshots/datbox-light.png" width="100%">
+</picture>
 
 ## What it is
 
