@@ -351,7 +351,7 @@ def _mapping_entry(row: dict, new_value: Any, old_value: Any) -> str:
         isinstance(vn, yaml.ScalarNode) and vn.style in ("|", ">")
     ):
         rest = first[vn.end_mark.column:]
-        comment = _inline_comment(rest) if vn.end_mark.line == 0 else ""
+        comment = _inline_comment(rest)
         if len(lines) > 1:
             raise _NoPatch()
     else:

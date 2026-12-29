@@ -220,6 +220,26 @@ class OrdinaryCardTests(base.RoundTripBase):
         self.assertFalse(list(self.card.glob("*.tmp-*")))
 
 
+    def test_editing_value_keeps_its_inline_comment_in_place(self):
+        original = """# card heading
+io:
+  fields:
+  - type: textbox
+    label: Summary
+    value: >-
+      A folded first line
+      and a second line.
+  - type: input
+    label: Status
+    value: 'draft' # status comment
+custom_section: # another app
+  date: 2026-12-27
+  flag: yes
+"""
+        self.put("meta.yaml", original)
+        self.ok_window(edit={"io": {"set": ["Status", "changed"]}})
+        self.assertEqual(self.get().decode(), original.replace("'draft'", "changed"))
+
 class SiblingFileTests(base.RoundTripBase):
     CU = """# pin heading
 next: 4
