@@ -441,6 +441,32 @@ Keep me.
                     self.assertTrue(warnings)
 
 
+    def test_chip_edits_keep_crlf_and_bom(self):
+        nc, root, saved, master, carbon = self.chip_setup()
+        for bom in (b"", b"\xef\xbb\xbf"):
+            for eol in ("\n", "\r\n"):
+                with self.subTest(bom=bool(bom), eol=repr(eol)):
+                    master = nc.find_master(root, saved["id"])
+                    carbon = nc._carbons(self.card)[saved["id"]]
+                    text = master.read_bytes().decode("utf-8-sig").replace("\r\n", "\n")
+                    raw = bom + text.replace("\n", eol).encode("utf-8")
+                    master.write_bytes(raw)
+                    carbon.write_bytes(raw)
+                    nc.read_doc(root, self.card)
+                    nc.save(root, self.card, {"id": saved["id"],
+                            "body": "Edited " + str(len(bom)) + repr(eol)}, None)
+                    nc.save(root, self.card, {"id": saved["id"],
+                            "title": "Renamed " + str(len(bom)) + ("windows" if eol == "\r\n" else "unix")}, None)
+                    for path in (nc.find_master(root, saved["id"]), nc._carbons(self.card)[saved["id"]]):
+                        got = path.read_bytes()
+                        self.assertEqual(got.startswith(b"\xef\xbb\xbf"), bool(bom))
+                        self.assertIn(b"Edited", got)
+                        if eol == "\r\n":
+                            self.assertNotIn(b"\n", got.replace(b"\r\n", b""))
+                        else:
+                            self.assertNotIn(b"\r\n", got)
+
+
 class RoundTripTests(base.RoundTripBase):
     """Many real-shaped files, including the repository's example cards."""
 

@@ -370,6 +370,15 @@ def _write_pair(root: Path, folder: Path, n: dict, old_master: Path | None, old_
     source = getattr(n, "source", "")
     if source:
         text = _preserved_chip_text(folder, n, text, source)
+    # Keep each existing copy's BOM and line endings, including when a renamed note moves.
+    formats = []
+    for old in (old_master, old_carbon):
+        fmt = None
+        if old is not None and old.exists():
+            raw = old.read_bytes()
+            fmt = (raw.startswith(b"\xef\xbb\xbf"), "\r\n" if b"\r\n" in raw else "\n")
+        formats.append(fmt)
+    fallback = next((f for f in formats if f is not None), None)
     ensure_bins()
     want_m = bin_dir(root, n["house"]) / file_name(n)
     want_c = carbon_dir(folder) / file_name(n)
@@ -379,8 +388,16 @@ def _write_pair(root: Path, folder: Path, n: dict, old_master: Path | None, old_
             os.replace(old, want)
             for s in _sides(old, "shadow") + _sides(old, "conflict"):
                 os.replace(s, want.parent / s.name.replace(old.name[:-5], want.name[:-5], 1))
-    cs.write_atomic(want_m, text, meol)  # master first
-    cs.write_atomic(want_c, text, ceol)
+    outputs = []
+    for fmt, default_eol in zip(formats, (meol, ceol)):
+        fmt = fmt or fallback
+        if fmt is None:
+            outputs.append((text, default_eol))
+        else:
+            bare = text[1:] if text.startswith("\ufeff") else text
+            outputs.append((("\ufeff" if fmt[0] else "") + bare, fmt[1]))
+    cs.write_atomic(want_m, *outputs[0])  # master first
+    cs.write_atomic(want_c, *outputs[1])
     return want_m, want_c
 
 
