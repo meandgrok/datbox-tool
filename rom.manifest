@@ -16,5 +16,12 @@
   "producer": "CC",
   "producer_chip": "cc",
   "category": "Planning & Vaults",
-  "version": "0.1.4"
+  "version": "0.1.4",
+  "cli": {
+    "name": "dbx",
+    "script": "dbx.py",
+    "description": "datBOX decks, bins, cards and notes",
+    "usage": "dbx decks · dbx find <text> · dbx show <card>",
+    "reads": ["decks", "ls", "tree", "find", "show"]
+  }
 }

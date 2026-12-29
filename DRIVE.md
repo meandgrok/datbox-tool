@@ -44,7 +44,7 @@ Below, `dbx` stands for this prefix:
 python3 dbx.py --deck DECK_ID --by BOT_NAME --no-focus
 ```
 
-Replace `DECK_ID` with the id printed by `decks`, and `BOT_NAME` with your own short name. Global options can go before or after the verb. `--no-focus` keeps bulk work from moving the owner's window. `view goto` always points the window, even with `--no-focus`, so use it once at the end if the owner wants to see the result.
+Replace `DECK_ID` with the id printed by `decks`, and `BOT_NAME` with your own short name. Global options can go before or after the verb. For `loose-ends`, put `--by` and `--no-focus` before the verb. `--no-focus` keeps bulk work from moving the owner's window. `view goto` always points the window, even with `--no-focus`, so use it once at the end if the owner wants to see the result.
 
 If no decks appear, or the wrong decks appear, stop and ask which datBOX data to use. Don't create a deck to fill an apparently empty setup.
 
@@ -135,7 +135,7 @@ Keep facts separate from ideas. If something hasn't been stated, leave it unknow
 | `write CARD --append TEXT` | Adds a paragraph to the page |
 | `write CARD --title T --body TEXT` | Retitles only together with a body; `--title` alone is refused |
 | `field CARD --house io\|cu\|ab\|dx --label L --value V [--type input\|textbox\|bool\|time]` | Sets one short fact. **Overwrites an existing label** in that house, ignoring case |
-| `note CARD --house H --title T [--body B] [--classification C] [--on NOTE_ID --rel insight\|counter\|echo]` | Adds a longer observation. Repeated calls create duplicate notes. The author is your `--by` name |
+| `note CARD --house H --title T [--body B] [--classification C] [--on NOTE_ID --rel insight\|counter\|echo]` | Adds a longer observation. Repeated calls create duplicate notes. The author is your `--by` name when the card is inside a File Cabinet connector. Outside a connector, notes in `cabinet.notes` do not record an author. Replies to notes (`--on`) require the card to be inside a File Cabinet connector. |
 | `pin CARD WORD` | Adds a one-word or slug tag. Exact duplicates are skipped |
 | `link CARD TARGET [--rel VERB]` | Links two cards by crate. Repeating it reports `already there` |
 | `thread CARD --from X [--rel R] --to Y` | Records a relation involving words that aren't cards; use lowercase slugs. Repeating it reports `already there` |
@@ -150,7 +150,7 @@ Keep facts separate from ideas. If something hasn't been stated, leave it unknow
 | `move-deck CARD --to-deck DECK --to BIN --owner-asked` | Moves a card to another deck |
 | `trash CARD --owner-asked` | Moves the card to the deck's `_trash/`; recoverable |
 | `trash-bin BIN --owner-asked`, `trash-deck DECK --owner-asked` | Same owner requirement, enforced by the flag |
-| `move-bin BIN --to BIN [--make NEW]` | Moves a bin. The flag is **not** enforced here, so check the owner's request yourself |
+| `move-bin BIN --to BIN [--make NEW] --owner-asked` | Moves a bin — requires the owner's explicit request. |
 | `write CARD --body TEXT` or `--body-file F` | Replaces the whole page. No flag enforces this, so back up and require the owner's explicit replacement request |
 | `field ... --remove`, `pin ... --remove`, `thread ... --remove`, `link ... --remove`, `stamp ... --remove` | Removes existing data. `stamp --title T --remove` removes **every** stamp with that title |
 | `newdeck --name N`, `title-bin`, `rename-bin`, `title-deck`, `rename-deck`, `hide-deck`, `unhide-deck`, `md write` | Only when the owner asks for that exact change |
