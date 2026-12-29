@@ -13,7 +13,8 @@ Read (never moves the window):
     python dbx.py backlinks CARD
     python dbx.py here                           where the DATBOX window is right now
     python dbx.py view show                      the whole view.yaml (page, focus, last)
-    python dbx.py loose-ends [--deck D ...]      thread words with no card; 2+ cards = called for
+    python dbx.py loose-ends [--deck D ...]      CU thread words and metadata [[links]] with no card;
+                                                 thread, metadata or both; 2+ distinct cards = called for
 
 Write (one confirmation line; the open window follows unless --no-focus):
     python dbx.py newdeck --name N [--path P]      create a deck in .mypi\\decks (or at --path)
@@ -843,41 +844,39 @@ def _le_norm(s: Any) -> str:  # DBX_LOOSEENDS 20261209
 
 
 def cmd_loose_ends(args: argparse.Namespace) -> int:
-    """Read only. Thread words with no card; a word on 2+ cards is called for (across decks)."""
+    """Read only. Thread words and metadata links with no card; on 2+ cards, called for (across decks)."""
     picks = [deck_of(t)["id"] for t in (args.decks or [])]
-    rows = [r for r in S.crate_rows() if r.get("deck") and r.get("kind") != "still"]
-    housed: set[str] = set()
-    for r in rows:
-        housed.add(_le_norm(r.get("title")))
-        stem = Path(str(r.get("path") or "")).name
-        stem = stem[:-8] if stem.endswith(".rosedoc") else stem
-        housed.update((_le_norm(stem), _le_norm(stem.replace("-", " ").replace("_", " "))))
-    words: dict[str, dict[str, Any]] = {}
-    for r in rows:
-        if picks and r["deck"] not in picks:
-            continue
-        for t in r.get("threads") or []:
-            for end in (t.get("from"), t.get("to")):
-                key = _le_norm(end)
-                if not key or key in housed or key.startswith("crate.") or HEX.match(key):
-                    continue
-                w = words.setdefault(key, {"word": " ".join(str(end).split()), "cards": {}})
-                w["cards"][r["crate"]] = f"{r['title']} ({r['deck_name']})"
-    called = sorted((w for w in words.values() if len(w["cards"]) >= 2), key=lambda w: (-len(w["cards"]), w["word"].lower()))
-    single = sorted((w for w in words.values() if len(w["cards"]) < 2), key=lambda w: w["word"].lower())
+    data = S.loose_ends_for(picks)
+
+    def convert(w: dict[str, Any]) -> dict[str, Any]:
+        refs = []
+        for c in w["cards"]:
+            ref = {"card": f"{c['title']} ({c['deck_name']})", "sources": list(c["sources"])}
+            if c.get("metadata"):
+                ref["metadata"] = [dict(m) for m in c["metadata"]]
+            refs.append(ref)
+        return {"word": w["word"], "source": w["source"], "sources": list(w["sources"]),
+                "cards": [r["card"] for r in refs], "references": refs}
+
+    called = [convert(w) for w in data["called_for"]]
+    single = [convert(w) for w in data["single"]]
     if args.json:
-        doc = {"called_for": [{"word": w["word"], "cards": list(w["cards"].values())} for w in called],
-               "single": [{"word": w["word"], "cards": list(w["cards"].values())} for w in single]}
-        return out(args, doc, "")
+        return out(args, {"called_for": called, "single": single}, "")
     names = {d["id"]: (S.deckmgr.display_name(d) or d.get("name") or d["id"]) for d in S.load_decks()}
     scope = ", ".join(names.get(i, i) for i in picks) if picks else "all decks"
-    print(f"loose ends in {scope}: {len(words)} thread words with no card")
+    total = len(called) + len(single)
+    print(f"loose ends in {scope}: {total} thread words and metadata links with no card")
     print(f"\ncalled for (on 2+ cards): {len(called)}")
-    for w in called:
-        print(f"  {w['word']}  <- {', '.join(w['cards'].values())}")
-    print(f"\non one card: {len(single)}")
-    for w in single:
-        print(f"  {w['word']}  <- {', '.join(w['cards'].values())}")
+    for heading, group in ((None, called), (f"\non one card: {len(single)}", single)):
+        if heading:
+            print(heading)
+        for w in group:
+            label = {"thread": "thread", "metadata": "metadata", "both": "thread + metadata"}[w["source"]]
+            refs = []
+            for r in w["references"]:
+                detail = " + ".join(r["sources"])
+                refs.append(f"{r['card']} ({detail})" if w["source"] == "both" else r["card"])
+            print(f"  {w['word']}  [{label}]  <- {', '.join(refs)}")
     return 0
 
 
@@ -974,7 +973,11 @@ def build() -> argparse.ArgumentParser:
     sp = add("unhide-deck", cmd_unhide_deck, "show a hidden deck in the switcher again"); sp.add_argument("deck_ref")
     sp = add("trash-deck", cmd_trash_deck, "move a deck to _trash (owner asked)"); sp.add_argument("deck_ref")
     sp.add_argument("--owner-asked", action="store_true")
-    sp = sub.add_parser("loose-ends", help="thread words with no card (read only)")  # DBX_LOOSEENDS 20261209
+    sp = sub.add_parser("loose-ends", help="CU thread words and metadata [[links]] with no card; shows where each comes from (read only)",  # DBX_LOOSEENDS 20261209
+                        description="List words used in CU threads and [[links]] written in Cabinet metadata (IO, CU, AB, DX) "
+                                    "that have no matching card or page. Each entry shows whether it comes from threads, "
+                                    "metadata or both, and the cards that reference it. A name on two or more distinct "
+                                    "cards, counting both sources, is called for. Plain metadata values are ignored.")
     sp.set_defaults(fn=cmd_loose_ends)
     sp.add_argument("--deck", dest="decks", action="append", default=[], help="deck id or name (repeat; default all decks)")
     sp.add_argument("--json", action="store_true", default=argparse.SUPPRESS)

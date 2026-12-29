@@ -24,6 +24,17 @@ DATBOX is a small local app for keeping notes and reference cards. Cards are pla
 
 A complete example card is included in `examples/how-to-write-a-card/`.
 
+## Loose ends
+
+**Loose ends** (Alt+L) lists names that have no matching card or page yet. It collects words from CU threads and explicit links in Cabinet metadata fields, such as `[[Harbour notes]]` or `[[Harbour notes|the harbour]]` in IO, CU, AB or DX input and textbox fields. Plain metadata values do not count.
+
+Names match regardless of capitalization and extra spaces. Each entry says whether it comes from a thread, metadata, or both, and lists the cards that refer to it. A name referenced by two or more distinct cards, across either source, is **Called for**. Creating the missing card removes it from the list.
+
+```sh
+python dbx.py loose-ends
+python dbx.py loose-ends --deck "Ideas" --json
+```
+
 ## Drive it with Grok!
 
 DATBOX can be driven hands-free by an AI agent. Talk to your agent in chat
