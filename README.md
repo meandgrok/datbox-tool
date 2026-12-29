@@ -1,4 +1,8 @@
-![DATBOX](header.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/banner/datbox-banner-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/banner/datbox-banner-light.png">
+  <img alt="datBOX: Notes arranged as bins you can browse like cards." src="docs/banner/datbox-banner-light.png" width="100%">
+</picture>
 
 # DATBOX
 
