@@ -1025,6 +1025,10 @@ def save_cab_note(body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
             err = str(e) or "changed since you opened it"
             stashed = cabs_lib.stash_cabinets(folder, {"note": note, "base_rev": base_rev}, err)
             return 409, {"ok": False, "stale": True, "error": err, "stashed": stashed}
+        except ValueError as e:
+            if type(e).__name__ == "UnsafeFile":
+                return 400, {"ok": False, "error": str(e), "refused": True}
+            raise
         except KeyError as e:
             return 400, {"ok": False, "error": str(e)}
         crate = ""

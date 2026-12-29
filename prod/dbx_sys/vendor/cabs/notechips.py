@@ -37,7 +37,9 @@ from pathlib import Path
 from typing import Any
 
 import chipstore as cs  # copied from bb.gtd; also puts vendor\\yaml on the path
+import copy
 import yaml
+import cabinet_yaml
 
 SCHEMA = "cc.tfc.note.v1"
 NOTES_AREA = "_notes"  # old per-cabinet area name; still skipped by walks and renames
@@ -155,12 +157,44 @@ def norm(data: dict[str, Any]) -> dict[str, Any]:
     if data.get("shadowed"):
         n["shadowed"] = True
         n["shadow_of"] = cs.to_id(data.get("shadow_of")) or n["id"]
+    for k, v in data.items():
+        if k not in CHIP_KEYS and k not in n:
+            n[k] = copy.deepcopy(v)  # fields written by hand or by another app
+    if isinstance(data, NoteData):
+        carried = NoteData(n)
+        carried.source = data.source
+        carried.source_norm = data.source_norm
+        return carried
     return n
 
 
+CHIP_KEYS = {
+    "chip", "id", "note_id", "crate", "doc", "house", "author", "classification", "title",
+    "on", "rel", "created", "updated", "rev", "hash", "body", "pins", "threads",
+    "shadowed", "shadow_of",
+}
+
+
+class NoteData(dict):
+    source: str = ""
+    source_norm: Any = None
+
+
+def carry(src: Any, dst: dict) -> dict:
+    if isinstance(src, NoteData):
+        out = NoteData(dst)
+        out.source = src.source
+        out.source_norm = src.source_norm
+        return out
+    return dst
+
+
 def content_hash(n: dict[str, Any]) -> str:
-    keep = {k: v for k, v in n.items() if k not in NOT_HASHED}
-    raw = json.dumps(keep, sort_keys=True, ensure_ascii=False)
+    keep = {k: v for k, v in n.items() if k not in NOT_HASHED and k in CHIP_KEYS}
+    extras = {k: v for k, v in n.items() if k not in NOT_HASHED and k not in CHIP_KEYS}
+    if extras:
+        keep["_extra_fields"] = extras
+    raw = json.dumps(keep, sort_keys=True, ensure_ascii=False, default=str)
     return "sha1:" + hashlib.sha1(raw.encode("utf-8")).hexdigest()
 
 
@@ -189,11 +223,14 @@ def chip_text(n: dict[str, Any]) -> str:
     body["body"] = cs._block(n.get("body") or "")
     body["pins"] = list(n.get("pins") or [])
     body["threads"] = [{"rel": t["rel"], "word": t["word"]} for t in n.get("threads") or []]
+    for k, v in n.items():
+        if k not in CHIP_KEYS and k != "old":
+            body[k] = v
     return cs.dump(body)
 
 
 def stamp(n: dict[str, Any], rev: int, at: int | None = None) -> dict[str, Any]:
-    n = dict(n)
+    n = carry(n, dict(n))
     if n.get("on") and not n.get("rel"):
         n["rel"] = "insight"
     n["rev"] = rev
@@ -251,7 +288,11 @@ def _read_chip(p: Path) -> tuple[dict | None, str, str]:
     """(norm or None if broken, raw text, eol)."""
     try:
         text, _sig, eol = cs.read_file(p)
-        return norm(cs.parse_yaml(text)), text, eol
+        data = cs.parse_yaml(text)
+        n = NoteData(norm(data))
+        n.source = text
+        n.source_norm = dict(n)
+        return n, text, eol
     except (OSError, ValueError, yaml.YAMLError):
         return None, "", "\n"
 
@@ -326,6 +367,9 @@ def _sides_by_id(d: Path, cid: str, kind: str) -> list[Path]:
 def _write_pair(root: Path, folder: Path, n: dict, old_master: Path | None, old_carbon: Path | None,
                 meol: str = "\n", ceol: str = "\n") -> tuple[Path, Path]:
     text = chip_text(n)
+    source = getattr(n, "source", "")
+    if source:
+        text = _preserved_chip_text(folder, n, text, source)
     ensure_bins()
     want_m = bin_dir(root, n["house"]) / file_name(n)
     want_c = carbon_dir(folder) / file_name(n)
@@ -338,6 +382,74 @@ def _write_pair(root: Path, folder: Path, n: dict, old_master: Path | None, old_
     cs.write_atomic(want_m, text, meol)  # master first
     cs.write_atomic(want_c, text, ceol)
     return want_m, want_c
+
+
+def _preserved_chip_text(folder: Path, n: dict, text: str, source: str) -> str:
+    """Apply only the note's changed values to the chip that supplied it."""
+    try:
+        original = cabinet_yaml.parse(source)
+    except cabinet_yaml.UnsafeFile as e:
+        raise cabinet_yaml.refusal(folder, "its .chip note", str(e).rstrip(".")) from None
+    before_n = n.source_norm
+    before = cabinet_yaml.parse(chip_text(before_n))
+    after = cabinet_yaml.parse(text)
+    result = copy.deepcopy(original)
+    for k in list(result):
+        if k not in after and (k in before or k not in CHIP_KEYS and k not in n):
+            # Only remove managed keys that the note writer itself removed.
+            if k in before:
+                result.pop(k)
+    for k, v in after.items():
+        changed = k not in before or not cabinet_yaml.equal(before.get(k), v)
+        if changed:
+            if k in ("pins", "threads") and isinstance(original.get(k), list) and isinstance(v, list):
+                result[k] = _merge_chip_list(k, original[k], v)
+            else:
+                result[k] = copy.deepcopy(v)
+    try:
+        return cabinet_yaml.rewrite(source.encode("utf-8"), result)
+    except cabinet_yaml.UnsafeFile as e:
+        raise cabinet_yaml.refusal(folder, "its .chip note", str(e).rstrip(".")) from None
+
+
+def _merge_chip_list(key: str, original: list, new: list) -> list:
+    """Keep entries and extra keys that the normalized chip view could not show."""
+    out: list = []
+    used: set[int] = set()
+
+    def view(x):
+        if key == "pins":
+            got = _words([x])
+        else:
+            got = _threads([x])
+        return got[0] if got else None
+
+    def hidden(x):
+        return view(x) is None
+
+    for value in new:
+        hit = None
+        for i, old in enumerate(original):
+            if i not in used and view(old) == value:
+                hit = i
+                break
+        if hit is None:
+            out.append(copy.deepcopy(value))
+        else:
+            used.add(hit)
+            out.append(copy.deepcopy(original[hit]))
+    for i, old in enumerate(original):
+        if hidden(old):
+            out.insert(min(i, len(out)), copy.deepcopy(old))
+        elif key == "threads" and i not in used and isinstance(old, dict):
+            extras = {k: v for k, v in old.items() if k not in ("rel", "word")}
+            if extras:
+                # A renamed relation keeps its extra fields when the word is unchanged.
+                for j, value in enumerate(out):
+                    if isinstance(value, dict) and value.get("word") == old.get("word")                             and not any(k in value for k in extras):
+                        out[j] = {**copy.deepcopy(old), **value}
+                        break
+    return out
 
 
 def sync_pair(root: Path, folder: Path, cid: str, mp: Path | None, cp: Path | None,
@@ -353,13 +465,13 @@ def sync_pair(root: Path, folder: Path, cid: str, mp: Path | None, cp: Path | No
     if m is not None and c is not None and mt == ct:
         n = m
         if n["hash"] != content_hash(n) or n["doc"] != doc_rel or not n["id"]:  # same hand edit on both
-            n = stamp({**n, "id": n["id"] or cid, "doc": doc_rel}, n["rev"] + 1)
+            n = stamp(carry(n, {**n, "id": n["id"] or cid, "doc": doc_rel}), n["rev"] + 1)
             _write_pair(root, folder, n, mp, cp, meol, ceol)
         return n
     if m is None or c is None:  # a missing (or unreadable) twin: rebuild it from the other
         src = m or c
         edited = src["hash"] != content_hash(src)
-        n = {**src, "id": src["id"] or cid, "doc": doc_rel}
+        n = carry(src, {**src, "id": src["id"] or cid, "doc": doc_rel})
         if edited or not src["rev"]:
             n = stamp(n, src["rev"] + 1, int(os.stat(mp if m else cp).st_mtime))
         broken = (mp if m is None else cp)
@@ -375,7 +487,7 @@ def sync_pair(root: Path, folder: Path, cid: str, mp: Path | None, cp: Path | No
         side = _side(cp, "conflict", c["rev"])
         cs.write_atomic(side, ct, ceol)
         n = m if not m_edit else stamp(m, max(m["rev"], c["rev"]) + 1, int(os.stat(mp).st_mtime))
-        n = {**n, "doc": doc_rel}
+        n = carry(n, {**n, "doc": doc_rel})
         if n is not m:
             n["hash"] = content_hash(n)
         _write_pair(root, folder, n, mp, cp, meol, ceol)
@@ -383,10 +495,10 @@ def sync_pair(root: Path, folder: Path, cid: str, mp: Path | None, cp: Path | No
         return n
     if m_edit or c_edit:
         win, wp = (m, mp) if m_edit else (c, cp)
-        n = stamp({**win, "doc": doc_rel}, max(m["rev"], c["rev"]) + 1, int(os.stat(wp).st_mtime))
+        n = stamp(carry(win, {**win, "doc": doc_rel}), max(m["rev"], c["rev"]) + 1, int(os.stat(wp).st_mtime))
     else:
         n = m if m["rev"] >= c["rev"] else c
-        n = {**n, "doc": doc_rel}
+        n = carry(n, {**n, "doc": doc_rel})
     _write_pair(root, folder, n, mp, cp, meol, ceol)
     return n
 
@@ -473,12 +585,19 @@ def read_doc(root: Path, folder: Path, parse_notes=None, legacy_text: str = "") 
             masters.update(_masters_for(root, crate, rel))
         carbons = {cid: p for cid, p in carbons.items() if cid in masters}
         out = []
+        unsafe_ids: set[str] = set()
         for cid in sorted(set(masters) | set(carbons)):
-            n = sync_pair(root, folder, cid, masters.get(cid), carbons.get(cid), rel, warnings)
+            try:
+                n = sync_pair(root, folder, cid, masters.get(cid), carbons.get(cid), rel, warnings)
+            except cabinet_yaml.UnsafeFile as e:
+                warnings.append(str(e))
+                path = masters.get(cid) or carbons.get(cid)
+                n = _read_chip(path)[0] if path else None
+                unsafe_ids.add(cid)
             if n is None:
                 continue
             if crate and not n["crate"]:
-                n = stamp({**n, "crate": crate}, n["rev"] + 1)
+                n = stamp(carry(n, {**n, "crate": crate}), n["rev"] + 1)
                 _write_pair(root, folder, n, bin_dir(root, n["house"]) / file_name(n), carbon_dir(folder) / file_name(n))
             out.append(n)
     out.sort(key=lambda n: (n["created"], n["title"].lower()))
@@ -600,11 +719,18 @@ def save(root: Path, folder: Path, item: dict, base_rev: int | None) -> dict:
         crate, rel = _doc_key(folder, root)
         cid = cs.to_id(item.get("id"))
         old = have.get(cid) if cid else None
+        if old is not None:
+            for chip_path in (find_master(root, cid), _carbons(folder).get(cid)):
+                if chip_path is not None and chip_path.exists():
+                    try:
+                        cabinet_yaml.parse(chip_path.read_bytes().decode("utf-8-sig"))
+                    except (UnicodeDecodeError, cabinet_yaml.UnsafeFile) as e:
+                        raise cabinet_yaml.refusal(folder, chip_path.name, str(e).rstrip(".")) from None
         if cid and old is None:
             raise KeyError("no such note on this rosedoc")
         if old is not None and base_rev is not None and int(base_rev) != old["rev"]:
             raise Stale(f"{old['title']} is at rev {old['rev']}, not {base_rev}")
-        merged = dict(old or {})
+        merged = carry(old, dict(old or {}))
         for k in ("house", "title", "classification", "body", "on", "rel", "pins", "threads", "author"):
             if k in item:
                 merged[k] = item[k]
