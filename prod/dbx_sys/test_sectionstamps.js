@@ -16,7 +16,7 @@ function grab(name) {
 const names = ["clone", "cabPath", "adoptCrate", "sameVal", "noteId", "houseBits", "fieldList", "when", "ledVal",
   "cabFoldOpen", "cabSecCounts", "cabSec", "cabMark", "houseLetter", "cabTagChips", "noteIsLegacy", "noteContentKey", "visibleNotes",
   "headerTagList", "cabTagKey", "tagSlug", "isCrateThread", "xlNorm", "ownCrate", "crateLinkCount", "tagsThreadsOf",
-  "stampGrains", "stampsList", "stampRow", "stampBits", "stampIsCreated", "stampFind", "stampPad", "stampLocal", "stampAt",
+  "stampGrains", "stampsList", "stampHasWhen", "stampWhenShown", "stampRow", "stampBits", "stampIsCreated", "stampFind", "stampPad", "stampLocal", "stampAt",
   "applyStampsOp", "stampsOpCheck", "invertStampsOp", "stampsOpLabel", "stampsOpBody", "stampsRebase", "stampsSaved",
   "sendStampsOp", "saveStampsPicks", "dropStampsPicks", "stampsUndo", "stampGrainOptions", "stampWhenText",
   "cabStampsReadRowsHTML", "cabStampsEditRowsHTML", "cabStampsAddHTML", "cabStampsClashHTML", "cabStampsSecHTML",

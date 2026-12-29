@@ -37,6 +37,8 @@ python dbx.py loose-ends --deck "Ideas" --json
 
 ## Drive it with Grok!
 
+The full bot manual is [DRIVE.md](DRIVE.md): read-first rules, ground truth, every command, worked examples, and guardrails. A bot driving datBOX reads it first.
+
 DATBOX can be driven hands-free by an AI agent. Talk to your agent in chat
 ("file a card about the lighthouse sketches in the Ideas bin", "link this
 card to the harbour notes") and it can file, edit, pin tag words, link,
