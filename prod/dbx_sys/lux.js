@@ -709,8 +709,7 @@ function luxViewTitle(v) {
 }
 async function luxOpenView(v) {
   if (!deckOf()) return;
-  if (st.edit && pageDirty() && !(await dbxConfirm("Your page edits are not saved yet. Drop them?"))) return;
-  if (!(await cabLeaveOk())) return;
+  if (!(await leaveOk())) return;
   if (st.edit || st.mdEdit || st.cabEdit) { st.edit = false; st.pending = null; st.cabEdit = false; mdReset(); }
   closeCardMenu(); closeXlPick();
   if (!LUX.view) LUX.back = $("card").scrollTop;
@@ -952,8 +951,7 @@ function luxPop(crate) {
   window.open(url, "_blank");
 }
 async function luxGo(rel, isBin) {
-  if (st.edit && pageDirty() && !(await dbxConfirm("Your page edits are not saved yet. Drop them?"))) return false;
-  if (!(await cabLeaveOk())) return false;
+  if (!(await leaveOk())) return false;
   histCaptureScroll();
   LUX.view = null;
   await goFocus(isBin ? { deck: st.deck, bin: rel } : { deck: st.deck, card: rel });

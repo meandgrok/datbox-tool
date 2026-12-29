@@ -116,7 +116,7 @@ $("menu").onclick = async (e) => {
   const d = e.target.closest(".d"); if (!d) return;
   $("menu").hidden = true; $("deckbtn").setAttribute("aria-expanded", "false");
   if (d.dataset.add) return openSheet();
-  if (!(await cabLeaveOk())) return;
+  if (!(await leaveOk())) return;
   histCaptureScroll();
   st.deck = d.dataset.id; localStorage.setItem(wk("dbx.deck"), st.deck);
   st.path = []; st.pick = null; st.card = null; st.edit = false; st.cabOpen = true; mdReset();
@@ -216,6 +216,7 @@ $("sadd").onclick = async () => {
   $("serr").textContent = "";
   const body = { name: $("dname").value };
   if ($("dadv") && $("dadv").open && String($("fpath").value || "").trim()) body.path = $("fpath").value.trim();
+  if (!(await leaveOk())) return;
   const j = await api("api/decks", body);
   if (!j.ok) { $("serr").textContent = j.error; return; }
   closeSheet();
@@ -322,8 +323,11 @@ function drawCols() {
     inp.onkeydown = async (e) => {
       if (e.key === "Escape") { st.adding = null; st.terr = ""; drawCols(); return; }
       if (e.key !== "Enter") return;
+      e.preventDefault();  /* the same key must not dismiss the unsaved-edits question */
+      if (e.repeat) return;
       const add = st.adding, parent = st.path.slice(0, add.depth).join("/");
       const kind = add.kind;
+      if (!(await leaveOk())) return;
       const j = await api(kind === "bin" ? "api/new-bin" : "api/new-card", { d: st.deck, p: parent, name: inp.value });
       if (!j.ok) { st.terr = j.error; const v = inp.value; drawCols(); $("newname").value = v; return; }
       st.adding = null; st.terr = "";
@@ -345,7 +349,7 @@ function drawCols() {
   }
 }
 async function pickItem(d, name, kind) {
-  if (!(await cabLeaveOk())) return;
+  if (!(await leaveOk())) return;
   histCaptureScroll();
   st.adding = null; st.terr = ""; st.edit = false; st.cabOpen = true; st.tab = "all"; mdReset();
   if (kind === "bin") { st.path = st.path.slice(0, d).concat(name); st.pick = null; st.card = null; }
@@ -949,8 +953,7 @@ async function goCrate(id) {
   if (!row) { await loadXidx(true); row = (st.xidx || []).find((r) => r.crate === id); }
   if (!row) return;
   if (row.kind === "still") { window.open("api/picture?crate=" + encodeURIComponent(id), "_blank", "noopener"); return; }  /* a picture is not a card: show it, stay here */
-  if (st.edit && pageDirty() && !(await dbxConfirm("Your page edits are not saved yet. Drop them?"))) return;
-  if (!(await cabLeaveOk())) return;
+  if (!(await leaveOk())) return;
   histCaptureScroll();
   const bits = String(row.path).split("/").filter(Boolean);
   const pick = bits.pop();
@@ -2728,6 +2731,8 @@ function cabMetaEditRowsHTML(v) {
   for (const h of ["io", "cu", "ab", "dx"]) {
     fieldList(v, h).forEach((f, i) => {
       if (!f) return;
+      const draft = st.metaRefused && st.metaRefused[h + "\n" + fieldKey(f)];
+      if (draft) f = draft.to;
       const lab = f.label || "";
       rows += `<div class="cab-srow h-${h}" data-h="${h}" data-i="${i}">${cabMark(h)}`
         + `<input class="cab-gin is-key" data-sf="lab" data-h="${h}" data-i="${i}" type="text" value="${esc(lab)}" aria-label="Field label" autocomplete="off" list="dbxsl-${h}">`
@@ -2771,6 +2776,7 @@ function secState() {
   st.secClash = st.secClash || {};
 }
 function secReset() {
+  st.metaRefused = {};
   st.secEdit = {};
   st.secAdd = {};
   st.secNote = {};
@@ -2807,6 +2813,11 @@ function secEnqueue(id, fn) {
 }
 function secSaved(id, j, op, opts, extra) {
   adoptCrate(j);
+  if (id === "meta" && st.metaRefused) {
+    if (op && op.h) delete st.metaRefused[op.h + "\n" + (op.key || fieldKey(op.field))];
+    if (Object.keys(st.metaRefused).length) st.cab.dirty = true;
+  }
+  if (id !== "meta" && st.cab && st.metaRefused && Object.keys(st.metaRefused).length) st.cab.dirty = true;
   if (id === "meta" && typeof loadSuggest === "function") loadSuggest();
   secState();
   delete st.secClash[id];
@@ -2836,6 +2847,16 @@ async function sendMetaOp(op, opts) {
   const j = await api("api/cabinets", metaOpBody(base, op, st.cab.meta_sig, d, p));
   if (!same()) return false;
   if (j.ok) return secSaved("meta", j, op, opts, "");
+  if (j.refused && op.t === "set") {
+    if (!st.metaRefusedScope || st.metaRefusedScope !== d + "\n" + p || !st.metaRefused) {
+      st.metaRefused = {};
+      st.metaRefusedScope = d + "\n" + p;
+    }
+    st.metaRefused[op.h + "\n" + op.key] = { from: clone(op.from), to: clone(op.to), error: j.error || "could not save" };
+    st.cab.dirty = true;
+    st.secEdit.meta = true;
+    if (typeof reportDriveDirty === "function") reportDriveDirty();
+  }
   if (!(j.status === 409 || j.stale)) { secNoteSet("meta", j.error || "could not save", "err"); paintSection("meta", opts.focus); return false; }
   const fresh = await api("api/crate?" + q({ d, p }));
   if (!same()) return false;
@@ -2930,6 +2951,12 @@ async function secDone(id) {
   }
   await (st.secQueue || Promise.resolve());
   if (st.secClash && st.secClash[id]) { paintSection(id, { clash: true }); return; }
+  if (id === "meta" && st.metaRefused && Object.keys(st.metaRefused).length) {
+    const rest = Object.values(st.metaRefused);
+    secNoteSet("meta", rest[rest.length - 1].error, "err");
+    paintSection(id);
+    return;
+  }
   delete st.secEdit[id];
   if (st.secAdd) delete st.secAdd[id];
   paintSection(id, { head: true });
@@ -2942,6 +2969,20 @@ function metaSavedText(el) {
   if (!f) return "";
   return el.dataset.sf === "lab" ? String(f.label || "") : metaFieldText(f);
 }
+function clearMetaRefused(h, f) {
+  if (!st.metaRefused || !st.cab) return;
+  const key = h + "\n" + fieldKey(f);
+  if (!st.metaRefused[key]) return;
+  const error = st.metaRefused[key].error;
+  delete st.metaRefused[key];
+  const rest = Object.values(st.metaRefused);
+  if (!rest.length) {
+    st.cab.dirty = false;
+    if (st.secNote && st.secNote.meta && st.secNote.meta.msg === error) st.secNote.meta = null;
+  } else secNoteSet("meta", rest[rest.length - 1].error, "err");
+  paintSection("meta");
+  if (typeof reportDriveDirty === "function") reportDriveDirty();
+}
 function metaRowCommit(el, focus) {
   if (!el || !el.dataset || !st.cab || !st.cab.base) return;
   const h = el.dataset.h, i = +el.dataset.i;
@@ -2953,6 +2994,7 @@ function metaRowCommit(el, focus) {
   const to = metaEditedField(from, lab ? lab.value : from.label, val && !box ? metaCrateNorm(from.type, val.value) : metaFieldText(from), box ? val.checked : null);
   if (!to.label) { secNoteSet("meta", "a field needs a label", "err"); paintSection("meta", { h, i, part: "lab" }); return; }
   if (sameVal(to, from)) {
+    clearMetaRefused(h, from);
     if (focus) secFocus(row.closest(".cab-fold"), focus, null);
     return;
   }
@@ -3118,6 +3160,11 @@ function bindMetaSection(fold) {
       if (e.key === "Escape") {
         e.preventDefault();
         e.stopPropagation();
+        const saved = metaSavedField(el.dataset.h, el.dataset.i);
+        if (saved && st.metaRefused && st.metaRefused[el.dataset.h + "\n" + fieldKey(saved)]) {
+          clearMetaRefused(el.dataset.h, saved);
+          return;
+        }
         if (el.type !== "checkbox" && el.value !== metaSavedText(el)) el.value = metaSavedText(el);
         else secDone("meta");
         return;
@@ -4930,6 +4977,7 @@ async function cabEnterEdit(focus) {
     paintSection(cid, { clash: true });
     return;
   }
+  if (st.metaRefused && Object.keys(st.metaRefused).length) { secDone("meta"); return; }
   secReset();
   st.cabEdit = true;
   st.cabOpen = true;
@@ -4968,7 +5016,28 @@ async function cabCancel() {
   } else if (had) had.undo = null;
   drawCard();
 }
+let leavingCheck = false;
+async function leaveOk() {
+  if (leavingCheck) return false;
+  leavingCheck = true;
+  try {
+    if (st.edit && pageDirty() && !(await dbxConfirm("Your page edits are not saved yet. Drop them?"))) return false;
+    return await cabLeaveOk();
+  } finally {
+    leavingCheck = false;
+  }
+}
+window.addEventListener("beforeunload", (e) => {
+  if (!driveDirtyState().dirty) return;
+  e.preventDefault();
+  e.returnValue = "";
+});
+
 async function cabLeaveOk() {
+  if (st.cab && st.metaRefused && Object.keys(st.metaRefused).length) {
+    if (mdDirty() && !(await dbxConfirm("Your edits to " + st.md.name + " are not saved yet. Drop them?"))) return false;
+    return dbxConfirm("Your cabinet edits on this card are not saved yet. Drop them?");
+  }
   if (mdDirty() && !(await dbxConfirm(`Your edits to ${st.md.name} are not saved yet. Drop them?`))) return false;
   if (!(st.cabEdit && st.cab && st.cab.dirty)) return true;
   return dbxConfirm("Your cabinet edits on this card are not saved yet. Drop them?");
@@ -5407,7 +5476,7 @@ function pageDirty() {
   return !!(st.pending);
 }
 function thisCardDirty(rel) {
-  return rel === cabPath() && (pageDirty() || !!(st.cab && st.cab.dirty));
+  return rel === cabPath() && (pageDirty() || !!(st.cab && (st.cab.dirty || (st.metaRefused && Object.keys(st.metaRefused).length))));
 }
 function placeMenu(at) {
   const m = $("ctx");
@@ -5603,8 +5672,7 @@ async function histGo(dir) {
   if (!nv || nv.isRestoring()) return;
   if (dir < 0 && !nv.canBack()) return;
   if (dir > 0 && !nv.canFwd()) return;
-  if (st.edit && pageDirty() && !(await dbxConfirm("Your page edits are not saved yet. Drop them?"))) return;
-  if (!(await cabLeaveOk())) return;
+  if (!(await leaveOk())) return;
   histCaptureScroll();
   nv.setRestoring(true);
   try {
@@ -5710,8 +5778,7 @@ $("followbtn").onclick = () => {
 $("followgo").onclick = async () => {
   const p = fw.pending;
   if (!p) return paintFollow();
-  if (st.edit && pageDirty() && !(await dbxConfirm("Your page edits are not saved yet. Drop them?"))) return;
-  if (!(await cabLeaveOk())) return;
+  if (!(await leaveOk())) return;
   fw.pending = null; paintFollow();
   await goFocus(p);
 };
@@ -5982,7 +6049,7 @@ async function onItemMenuAct(act) {
     const parent = (kind === "bin" || kind === "col" || kind === "blank") ? (rel || "") : "";
     const parts = String(parent).split("/").filter(Boolean);
     if (kind === "bin") {
-      if (!(await cabLeaveOk())) return;
+      if (!(await leaveOk())) return;
       st.path = parts;
       st.pick = null;
       st.card = null;
@@ -6346,7 +6413,7 @@ async function onDeckMenuAct(act, id) {
   $("binerr") && ($("binerr").textContent = "");
   const d = (st.decks || []).find((x) => x.id === id) || (st.mgr && (st.mgr.decks || []).find((x) => x.id === id));
   if (act === "open-deck") {
-    if (!(await cabLeaveOk())) return;
+    if (!(await leaveOk())) return;
     histCaptureScroll();
     st.deck = id; localStorage.setItem(wk("dbx.deck"), st.deck);
     st.path = []; st.pick = null; st.card = null; st.edit = false; st.cabOpen = true; mdReset();
@@ -6639,8 +6706,8 @@ async function onBinMgrAct(act, rel, did) {
     return;
   }
   if (act === "go") {
+    if (!(await leaveOk())) return;
     if (did && did !== st.deck) {
-      if (!(await cabLeaveOk())) return;
       st.deck = did; localStorage.setItem(wk("dbx.deck"), st.deck);
     }
     st.path = String(rel || "").split("/").filter(Boolean);
@@ -6975,7 +7042,7 @@ async function tplCreate() {
   const j = await api("api/new-from-template", { d: st.deck, p: at.parent, template: at.tpl.id, fields: tplRead($("tplbody")) });
   if (!j.ok) { $("tplerr").textContent = j.error || "could not make that card"; return; }
   closeModal($("tplsheet"));
-  if (!(await cabLeaveOk())) return;
+  if (!(await leaveOk())) return;
   st.path = at.parent.split("/").filter(Boolean); st.pick = j.name; st.edit = false; st.cabOpen = true; st.adding = null;
   await loadXidx(true);
   refresh().then(histCommit);
@@ -7169,7 +7236,7 @@ function driveDirtyState() {
     templateDirty = !!(tpl && tplDirty(st.card, tpl));
   }
   return {
-    dirty: !!(pageDirty() || templateDirty || (st.cab && st.cab.dirty) || driveInlineDraftsDirty() ||
+    dirty: !!(pageDirty() || templateDirty || (st.cab && st.metaRefused && Object.keys(st.metaRefused).length) || (st.cab && st.cab.dirty) || driveInlineDraftsDirty() ||
       driveSaves.count > 0 || (st.secPending || 0) > 0),
     title: String(title || "").replace(/\s+/g, " ").trim(),
     item
