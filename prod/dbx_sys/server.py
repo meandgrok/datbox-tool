@@ -1452,7 +1452,7 @@ def _xl_card(folder: Path) -> dict[str, Any] | None:
     metas = _xl_meta_refs(folder, crate)
     rec = {"crate": crate, "title": hd.get("title") or folder.name[: -len(".rosedoc")],
            "house": house if house in XL_HOUSES else "", "refs": refs, "names": names, "threads": threads,
-           "embeds": embeds, "metas": metas}
+           "embeds": embeds, "metas": metas, "meta_links": _xl_meta_links(folder)}
     _XL_CARDS[str(folder)] = (key, rec)
     return rec
 
@@ -1479,6 +1479,45 @@ def _xl_meta_refs(folder: Path, crate: str) -> list[dict[str, str]]:
                     if c and c != crate and not any(m["crate"] == c and m["label"] == label for m in out):
                         out.append({"crate": c, "label": label, "house": h})
     except Exception:  # noqa: BLE001 - a bad meta file just has no refs
+        return []
+    return out
+
+
+# Explicit wiki links in Cabinet metadata: [[Title]] or [[Title|display text]]. Plain values are not links.
+_LE_META_LINK = re.compile(r"\[\[\s*([^\[\]\n|]+?)\s*(?:\|[^\[\]\n]*)?\]\]")
+_LE_THREAD_LINK = re.compile(r"^\[\[\s*([^\]|]+?)\s*(?:\|[^\]]*)?\]\]$")
+
+
+def le_thread_word(end: Any) -> Any:
+    """A thread can hold a red link as [[Title]]; its target is the title."""
+    if not isinstance(end, str):
+        return end
+    m = _LE_THREAD_LINK.match(end.strip())
+    return m.group(1).strip() if m else end
+
+
+def _xl_meta_links(folder: Path) -> list[dict[str, str]]:
+    out: list[dict[str, str]] = []
+    if cabs_lib is None:
+        return out
+
+    def walk(val: Any, house: str, label: str) -> None:
+        if isinstance(val, str):
+            for m in _LE_META_LINK.finditer(val):
+                out.append({"target": " ".join(m.group(1).split()), "house": house, "label": label,
+                            "link": m.group(0)})
+        elif isinstance(val, list):
+            for item in val:
+                walk(item, house, label)
+
+    try:
+        meta = cabs_lib.load_yaml(cabs_lib._read(folder / cabs_lib.META)) or {}
+        if isinstance(meta, dict):
+            for h in ("io", "cu", "ab", "dx"):
+                for f in cabs_lib._fields_out(meta.get(h)):
+                    if f.get("type") in ("input", "textbox"):
+                        walk(f.get("value"), h, str(f.get("label") or ""))
+    except Exception:  # noqa: BLE001 - a bad meta file just has no links
         return []
     return out
 
@@ -1672,8 +1711,19 @@ def _le_norm(s: Any) -> str:
     return " ".join(str(s or "").split()).lower()
 
 
+def le_source(sources: Any) -> str:
+    have = set(sources)
+    if "thread" in have and "metadata" in have:
+        return "both"
+    return "metadata" if "metadata" in have else "thread"
+
+
 def loose_ends(did: str = "") -> dict[str, Any]:
-    """Same rule as dbx.py loose-ends: thread words with no card; on 2+ cards a word is called for."""
+    """Same rule as dbx.py loose-ends: thread words and metadata links with no card; on 2+ cards, called for."""
+    return loose_ends_for([did] if did else [])
+
+
+def loose_ends_for(picks: list[str]) -> dict[str, Any]:
     rows = [r for r in crate_rows() if r.get("deck") and r.get("kind") != "still"]
     housed: set[str] = set()
     for r in rows:
@@ -1682,17 +1732,35 @@ def loose_ends(did: str = "") -> dict[str, Any]:
         stem = stem[:-8] if stem.endswith(".rosedoc") else stem
         housed.update((_le_norm(stem), _le_norm(stem.replace("-", " ").replace("_", " "))))
     words: dict[str, dict[str, Any]] = {}
+
+    def add(r: dict[str, Any], end: Any, source: str, link: dict[str, str] | None = None) -> None:
+        key = _le_norm(end)
+        if not key or key in housed or key.startswith("crate.") or re.match(r"^\^?(?:crate\.)?[0-9A-Fa-f]{16}$", key):
+            return
+        w = words.setdefault(key, {"word": " ".join(str(end).split()), "cards": {}, "sources": []})
+        if source not in w["sources"]:
+            w["sources"].append(source)
+        c = w["cards"].setdefault(r["crate"], {"crate": r["crate"], "title": r["title"], "deck": r["deck"],
+                                               "deck_name": r["deck_name"], "sources": []})
+        if source not in c["sources"]:
+            c["sources"].append(source)
+        if link is not None:
+            detail = {"house": link["house"], "label": link["label"], "link": link["link"]}
+            details = c.setdefault("metadata", [])
+            if detail not in details:
+                details.append(detail)
+
     for r in rows:
-        if did and r["deck"] != did:
+        if picks and r["deck"] not in picks:
             continue
         for t in r.get("threads") or []:
             for end in (t.get("from"), t.get("to")):
-                key = _le_norm(end)
-                if not key or key in housed or key.startswith("crate.") or re.match(r"^\^?(?:crate\.)?[0-9A-Fa-f]{16}$", key):
-                    continue
-                w = words.setdefault(key, {"word": " ".join(str(end).split()), "cards": {}})
-                w["cards"][r["crate"]] = {"crate": r["crate"], "title": r["title"], "deck": r["deck"], "deck_name": r["deck_name"]}
-    out = [{"word": w["word"], "cards": list(w["cards"].values())} for w in words.values()]
+                add(r, le_thread_word(end), "thread")
+        for link in r.get("meta_links") or []:
+            add(r, link["target"], "metadata", link)
+    out = [{"word": w["word"], "source": le_source(w["sources"]),
+            "sources": [s for s in ("thread", "metadata") if s in w["sources"]],
+            "cards": list(w["cards"].values())} for w in words.values()]
     called = sorted((w for w in out if len(w["cards"]) >= 2), key=lambda w: (-len(w["cards"]), w["word"].lower()))
     single = sorted((w for w in out if len(w["cards"]) < 2), key=lambda w: w["word"].lower())
     return {"ok": True, "called_for": called, "single": single}

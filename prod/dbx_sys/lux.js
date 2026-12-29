@@ -800,33 +800,54 @@ function luxHomeHTML(bin) {
   }
   return html;
 }
+function luxSourceLabel(source) {
+  return source === "metadata" ? "Metadata" : source === "both" ? "Thread and metadata" : "Thread";
+}
+function luxCardSource(c) {
+  var ss = c.sources || [];
+  return ss.length > 1 ? "both" : ss[0] || "";
+}
 function luxLooseRow(w) {
   var maybe = luxFind(w.word);
   var cards = w.cards.map(function (c) {
     var row = LUX.byCrate.get(c.crate) || c;
-    return '<a href="#" class="xl h-' + esc(row.house || "none") + '" data-crate="' + esc(c.crate) + '">' + esc(c.title) + "</a>";
+    var cs = luxCardSource(c);
+    var tip = cs ? ' data-tip="' + esc(c.title + " · " + luxSourceLabel(cs)) + '"' : "";
+    var via = w.source === "both" && cs ? '<span class="lux-lvia">' + esc(luxSourceLabel(cs)) + "</span>" : "";
+    return '<span class="lux-lcard"><a href="#" class="xl h-' + esc(row.house || "none") + '" data-crate="' + esc(c.crate) + '"' + tip + ">" + esc(c.title) + "</a>" + via + "</span>";
   }).join("");
   var act = maybe
     ? '<span class="lux-maybe">Looks like <a href="#" class="xl h-' + esc(maybe.house || "none") + '" data-crate="' + esc(maybe.crate) + '">' + esc(maybe.title) + "</a></span>"
     : '<button type="button" class="rw-btn-ghost lux-make" data-make="' + esc(w.word) + '">' + ico("cardPlus") + "Make a card</button>";
-  return '<div class="lux-lrow"><div class="lux-lword">' + ico("loose") + '<a href="#" class="lux-facet" data-lux="word" data-key="' + esc(w.word) + '">' + esc(w.word) + "</a><em>" + w.cards.length + (w.cards.length === 1 ? " card" : " cards") + "</em></div>"
+  var source = w.source === "metadata" || w.source === "both"
+    ? '<span class="lux-lsource">' + esc(luxSourceLabel(w.source)) + "</span>" : "";
+  return '<div class="lux-lrow"><div class="lux-lname"><div class="lux-lword">' + ico("loose") + '<a href="#" class="lux-facet" data-lux="word" data-key="' + esc(w.word) + '">' + esc(w.word) + "</a><em>" + w.cards.length + (w.cards.length === 1 ? " card" : " cards") + "</em></div>" + source + "</div>"
     + '<div class="lux-lcards">' + cards + "</div>" + act + "</div>";
 }
 function luxLooseHTML() {
   var ll = luxLooseList();
-  var html = luxHead("Loose ends", "Words used in threads that have no card of their own yet.");
-  if (!ll.called.length && !ll.single.length) return html + '<p class="lux-empty">Every thread word has a card. Nothing is loose.</p>';
-  if (ll.called.length) html += '<section class="lux-group"><h2>' + ico("loose") + "<span>Called for</span><em>" + ll.called.length + '</em></h2><p class="lux-note">Used on two or more cards.</p><div class="lux-lrows">' + ll.called.map(luxLooseRow).join("") + "</div></section>";
+  var html = luxHead("Loose ends", "Thread words and metadata links that have no card of their own yet.");
+  if (!ll.called.length && !ll.single.length) return html + '<p class="lux-empty">Every thread word and metadata link has a card. Nothing is loose.</p>';
+  if (ll.called.length) html += '<section class="lux-group"><h2>' + ico("loose") + "<span>Called for</span><em>" + ll.called.length + '</em></h2><p class="lux-note">Used on two or more cards, in threads or metadata.</p><div class="lux-lrows">' + ll.called.map(luxLooseRow).join("") + "</div></section>";
   if (ll.single.length) html += '<section class="lux-group"><h2>' + ico("link") + "<span>Mentioned once</span><em>" + ll.single.length + '</em></h2><div class="lux-lrows">' + ll.single.map(luxLooseRow).join("") + "</div></section>";
   return html;
 }
 function luxFacetHTML(v) {
   var k = luxNorm(v.key), rows = [];
+  var ll = luxLooseList();
+  var entry = v.kind === "word" ? ll.called.concat(ll.single).find(function (w) { return luxNorm(w.word) === k; }) : null;
   (LUX.wiki ? LUX.wiki.cards : []).forEach(function (c) {
     var why = "";
     if (v.kind === "word") {
-      var t = (c.threads || []).find(function (t) { return luxNorm(t.from) === k || luxNorm(t.to) === k; });
-      if (t) why = [t.from, t.rel || "is", t.to].map(function (x) { var r = xlNorm(x) && LUX.byCrate.get(xlNorm(x)); return r ? r.title : x; }).join(" \u203a ");
+      var threadKey = function (x) { var wiki = xlWiki(x); return luxNorm(wiki || x); };
+      var t = (c.threads || []).find(function (t) { return threadKey(t.from) === k || threadKey(t.to) === k; });
+      var reasons = [];
+      if (t) reasons.push([t.from, t.rel || "is", t.to].map(function (x) { var r = xlNorm(x) && LUX.byCrate.get(xlNorm(x)); return r ? r.title : x; }).join(" \u203a "));
+      var ref = entry && entry.cards.find(function (r) { return r.crate === c.crate; });
+      if (ref) (ref.metadata || []).forEach(function (m) {
+        reasons.push("Metadata \u00b7 " + (m.label ? m.label + ": " : "") + m.link);
+      });
+      why = reasons.join(" \u00b7 ");
     } else if (v.kind === "value") {
       var f = (c.fields || []).find(function (f) { return luxNorm(f.label) === luxNorm(v.label) && splitFieldChips(f.value).some(function (x) { return luxNorm(x) === k; }); });
       if (f) why = f.label + ": " + f.value;
@@ -839,6 +860,7 @@ function luxFacetHTML(v) {
     if (why) rows.push(luxTile(c, why));
   });
   var what = { word: "Thread word", value: "Shared value", pin: "Pin", stamp: "Stamp" }[v.kind] || "";
+  if (entry && (entry.source === "metadata" || entry.source === "both")) what = "Loose end \u00b7 " + luxSourceLabel(entry.source);
   var acts = v.kind === "word" && !luxFind(v.key) ? '<button type="button" class="go rw-btn-primary" data-make="' + esc(v.key) + '">' + ico("cardPlus") + "Make a card</button>" : "";
   return luxHead(luxViewTitle(v), esc(what) + " \u00b7 " + rows.length + (rows.length === 1 ? " card" : " cards"), acts)
     + (rows.length ? '<div class="lux-grid">' + rows.join("") + "</div>" : '<p class="lux-empty">No cards here.</p>');
